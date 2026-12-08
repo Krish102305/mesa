@@ -6,6 +6,7 @@ import pytest
 
 os.environ.setdefault("SECRET_KEY", "test")
 os.environ["DEMO_MODE"] = "1"
+os.environ["DEMO_CROWD"] = "0"  # test_crowd turns it on itself
 
 
 @pytest.fixture(scope="module")
@@ -112,3 +113,21 @@ def test_rules(app):
     assert r["neighborhood"] == "East Village"
     assert c.delete("/api/me").status_code == 200
     assert c.post("/api/login", json={"email": "kid@x.com", "password": "longenough"}).status_code == 401
+
+
+def test_crowd_of_sample_travelers(app):
+    import app as mesa
+    mesa.CROWD = True
+    try:
+        solo = make_user(app, "solo@x.com")
+        solo.post("/api/demo/reset")
+        r = solo.post("/api/demo/clock", json={"at": "16:00"}).get_json()
+        assert r["nearby_count"] > 5  # sample travelers joined in this area
+        solo.post("/api/tonight/join")
+        r = solo.post("/api/demo/clock", json={"at": "17:46"}).get_json()
+        t = r["table"]
+        assert r["stage"] == "seated" and 4 <= t["size"] <= 6
+        assert "filled" not in (t["note"] or "")  # seated from the crowd by the model
+        assert all(p["sample"] for p in t["people"] if p["first_name"] not in ("Ana", "Ben", "Eve", "Zed"))
+    finally:
+        mesa.CROWD = False

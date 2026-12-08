@@ -66,6 +66,24 @@ def new_code():
     return "".join(secrets.choice(CODE_LETTERS) for _ in range(6))
 
 
+CROWD_SIZE = 250  # demo: sample travelers who "join" each night
+
+
+def seed_crowd(cur, day):
+    """Demo only: a different set of sample travelers joins every night, so tables
+    form from a realistic crowd. They stay labeled as sample travelers."""
+    cur.execute("""SELECT 1 FROM signups s JOIN users u ON u.id = s.user_id
+                   WHERE s.night = %s AND u.is_sample LIMIT 1""", (day,))
+    if cur.fetchone():
+        return
+    cur.execute("SELECT id FROM users WHERE is_sample ORDER BY id")
+    ids = [r["id"] for r in cur.fetchall()]
+    rng = random.Random(day.toordinal())
+    for uid in rng.sample(ids, min(CROWD_SIZE, len(ids))):
+        cur.execute("INSERT INTO signups (night, user_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                    (day, uid))
+
+
 def _person(row, blocked):
     return matching.Person(
         id=row["id"], pool=row["pool"], hub=row["hub"], age=row["age"],
@@ -93,7 +111,8 @@ def run_matching(cur, day, demo):
     people = [_person(r, blocked) for r in rows]
     samples = []
     if demo:
-        cur.execute("SELECT * FROM users WHERE is_sample")
+        cur.execute("""SELECT * FROM users WHERE is_sample AND id NOT IN
+                       (SELECT user_id FROM signups WHERE night = %s)""", (day,))
         samples = [_person(r, blocked) for r in cur.fetchall()]
     nearby = {i: places.nearby_hubs(i) for i in range(len(places.HUBS))}
     tables, unseated = matching.form_tables(people, nearby, samples)

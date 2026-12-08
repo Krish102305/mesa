@@ -15,6 +15,7 @@ import places
 load_dotenv()
 
 DEMO = os.environ.get("DEMO_MODE") == "1"
+CROWD = DEMO and os.environ.get("DEMO_CROWD", "1") == "1"  # sample travelers join each night
 DIST = os.path.join(os.path.dirname(__file__), "frontend", "dist")
 
 app = Flask(__name__, static_folder=None)
@@ -352,6 +353,8 @@ def tonight():
     day = _night_for(user)
     when = night.times(day)
     cur = db.cursor()
+    if CROWD:
+        night.seed_crowd(cur, day)
     if t >= when["match_at"]:
         night.run_matching(cur, day, DEMO)
     cur.execute("SELECT 1 FROM signups WHERE night = %s AND user_id = %s", (day, user["id"]))
