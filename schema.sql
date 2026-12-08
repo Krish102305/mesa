@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS users (
     bio            TEXT,
     interests      TEXT[] NOT NULL DEFAULT '{}',
     photo          BYTEA,
-    contact_handle TEXT,                     -- only shown after a mutual swap
+    instagram      TEXT,                     -- shown if shared, or after a mutual swap
+    facebook       TEXT,
     -- preferences (model inputs + matching rules)
     n_languages    INT,
     drinks         INT,
@@ -23,6 +24,9 @@ CREATE TABLE IF NOT EXISTS users (
     diet_type      TEXT NOT NULL DEFAULT 'none',
     diet_strict    INT NOT NULL DEFAULT 0,
     budget         INT NOT NULL DEFAULT 2,   -- 1 = $, 2 = $$, 3 = $$$
+    age_min        INT NOT NULL DEFAULT 18,  -- who you'd like at your table
+    age_max        INT NOT NULL DEFAULT 99,
+    plan           TEXT NOT NULL DEFAULT 'classic',  -- what you'd like to do
     pool           INT,                      -- set by model/pools.py
     -- location: neighborhood only, never coordinates
     neighborhood   TEXT,
@@ -48,6 +52,7 @@ CREATE TABLE IF NOT EXISTS tables (
     id        SERIAL PRIMARY KEY,
     night     DATE NOT NULL,
     hub       INT NOT NULL,
+    plan      TEXT NOT NULL DEFAULT 'classic',
     stops     JSONB NOT NULL,
     codes     TEXT[] NOT NULL,               -- unlock codes for stop 2 and stop 3
     unlocked  INT NOT NULL DEFAULT 1,        -- how many stops are revealed
@@ -88,10 +93,28 @@ CREATE TABLE IF NOT EXISTS feedback (
     PRIMARY KEY (table_id, user_id)
 );
 
--- "I'd like to keep in touch with this person." Mutual pairs see each other's handle.
+-- "I'd like to keep in touch with this person." Mutual pairs see each other's socials.
 CREATE TABLE IF NOT EXISTS connects (
     table_id  INT NOT NULL REFERENCES tables(id) ON DELETE CASCADE,
     from_user INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     to_user   INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     PRIMARY KEY (table_id, from_user, to_user)
 );
+
+CREATE TABLE IF NOT EXISTS messages (
+    id         SERIAL PRIMARY KEY,
+    table_id   INT NOT NULL REFERENCES tables(id) ON DELETE CASCADE,
+    user_id    INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body       TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS messages_table ON messages (table_id, id);
+
+-- Upgrades for databases created by the first version.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS instagram TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS facebook TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS age_min INT NOT NULL DEFAULT 18;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS age_max INT NOT NULL DEFAULT 99;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan TEXT NOT NULL DEFAULT 'classic';
+ALTER TABLE users DROP COLUMN IF EXISTS contact_handle;
+ALTER TABLE tables ADD COLUMN IF NOT EXISTS plan TEXT NOT NULL DEFAULT 'classic';

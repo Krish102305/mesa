@@ -114,3 +114,29 @@ def test_stops_are_walkable_and_follow_diet():
     assert stops[1]["walk"] <= 20 and stops[2]["walk"] <= 20
     assert places.locate(40.7265, -73.9815)["name"] == "East Village"
     assert places.locate(51.5, -0.12) is None  # London
+
+
+def test_age_ranges_both_ways():
+    people = crowd(10)
+    for p in people[:5]:
+        p.age, p.age_min, p.age_max = 24, 20, 28
+    for p in people[5:]:
+        p.age, p.age_min, p.age_max = 40, 35, 50
+    tables, left = form_tables(people, NEARBY)
+    for t in tables:
+        assert len({p.age for p in t.people}) == 1
+
+
+def test_same_plan_first():
+    people = crowd(10)
+    for p in people[:5]:
+        p.plan = "bars"
+    tables, _ = form_tables(people, NEARBY)
+    for t in tables:
+        assert len({p.plan for p in t.people}) == 1
+
+
+def test_every_plan_gives_three_stops():
+    for plan in places.PLANS:
+        stops = places.pick_stops(2, seed=3, plan=plan)
+        assert len(stops) == 3 and len({s["name"] for s in stops}) == 3

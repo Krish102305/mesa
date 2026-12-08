@@ -4,7 +4,9 @@ The model (model/pools.py) has already put each person in a pool. Here we:
   1. seat people with others from the same area and the same pool,
   2. never seat two people who blocked each other,
   3. keep budgets within one level,
-  4. balance genders and avoid the team's clash rules where a swap allows it.
+  4. respect everyone's age range (both ways),
+  5. seat people who want the same kind of night together first,
+  6. balance genders and avoid the team's clash rules where a swap allows it.
 
 Too few people (agreed policy, in order):
   1. widen the area to neighboring areas, same pool
@@ -34,6 +36,9 @@ class Person:
     budget: int = 2
     blocked: set = field(default_factory=set)  # both directions
     sample: bool = False
+    age_min: int = 18
+    age_max: int = 99
+    plan: str = "classic"
 
 
 @dataclass
@@ -48,8 +53,11 @@ def _pool_distance(a, b):
 
 
 def fits(p, people):
-    """Can p sit with these people? No blocks, budgets within one level."""
+    """Can p sit with these people? No blocks, ages within everyone's range,
+    budgets within one level."""
     if any(o.id in p.blocked or p.id in o.blocked for o in people):
+        return False
+    if any(not (o.age_min <= p.age <= o.age_max and p.age_min <= o.age <= p.age_max) for o in people):
         return False
     budgets = [o.budget for o in people] + [p.budget]
     return max(budgets) - min(budgets) <= 1
@@ -197,7 +205,10 @@ def _borrow(group, tables, area):
 def form_tables(people, nearby, samples=(), allow_three=True):
     """people: list of Person. nearby: hub -> set of neighboring hubs.
     samples: Person objects used only in demo mode. Returns (tables, not_seated)."""
-    tables, left = _regroup(people, lambda p: (p.hub, p.pool), "")
+    # 0. same area, same pool, same kind of night
+    tables, left = _regroup(people, lambda p: (p.hub, p.pool, p.plan), "")
+    more, left = _regroup(left, lambda p: (p.hub, p.pool), "")
+    tables += more
 
     # 1. widen the area, same pool
     def area(p):

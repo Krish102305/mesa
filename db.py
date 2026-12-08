@@ -48,6 +48,12 @@ def init(demo):
             cur.execute("SELECT count(*) AS n FROM users WHERE is_sample")
             if cur.fetchone()["n"] == 0:
                 seed_samples(cur)
+            # sample travelers' table preferences (idempotent)
+            cur.execute("""UPDATE users SET age_min = GREATEST(18, age - 10), age_max = age + 12,
+                           plan = CASE WHEN drinks = 0 THEN 'sober'
+                                       ELSE (ARRAY['classic','classic','bars','foodie'])[1 + id % 4] END,
+                           share = '{age,home_city,bio,interests,languages,socials}'
+                           WHERE is_sample""")
     conn.close()
 
 

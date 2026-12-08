@@ -9,8 +9,8 @@ export default function StopMap({ stops, current }) {
   useEffect(() => {
     if (!stops.length) return;
     const map = L.map(el.current, { zoomControl: false, attributionControl: true, scrollWheelZoom: false });
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-      attribution: "© OpenStreetMap © CARTO", maxZoom: 19,
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "© OpenStreetMap contributors", maxZoom: 19,
     }).addTo(map);
     const pts = stops.map((s) => [s.lat, s.lng]);
     if (pts.length > 1) L.polyline(pts, { color: "#e8a35a", weight: 3, dashArray: "4 8", opacity: 0.9 }).addTo(map);

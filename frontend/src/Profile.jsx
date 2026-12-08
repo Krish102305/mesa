@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, BUDGET, DRINKS, SHARE_LABELS, SMOKES, STRICT } from "./api.js";
 import { Avatar, Icon, Logo, Sheet, Switch } from "./ui.jsx";
-import { AboutFields, BioFields, FoodFields, HabitsFields, InterestsFields, PhotoField, PlaceFields, TableSees } from "./fields.jsx";
+import { AboutFields, BioFields, FoodFields, HabitsFields, InterestsFields, NightFields, PhotoField, PlaceFields, SocialFields, TableSees } from "./fields.jsx";
 
 const SECTIONS = {
   about: ["About you", AboutFields, ["first_name", "age", "gender"]],
@@ -10,6 +10,8 @@ const SECTIONS = {
   food: ["Food & budget", FoodFields, ["diet_type", "diet_strict", "budget"]],
   habits: ["Drinks, smoking & languages", HabitsFields, ["drinks", "smokes", "n_languages"]],
   interests: ["Interests", InterestsFields, ["interests"]],
+  socials: ["Instagram & Facebook", SocialFields, ["instagram", "facebook"]],
+  night: ["Your kind of night", NightFields, ["plan", "age_min", "age_max"]],
 };
 
 export default function Profile({ config, user, setUser, notify }) {
@@ -48,10 +50,12 @@ export default function Profile({ config, user, setUser, notify }) {
           <Row icon="user" label="About you" value={`${user.age}`} onClick={() => setEdit("about")} />
           <Row icon="edit" label="Hello line" value={user.bio ? "Written" : "Add one"} onClick={() => setEdit("bio")} />
           <Row icon="sparkle" label="Interests" value={`${user.interests.length} picked`} onClick={() => setEdit("interests")} />
+          <Row icon="insta" label="Instagram & Facebook" value={[user.instagram && `@${user.instagram}`, user.facebook].filter(Boolean).join(" · ") || "Add yours"} onClick={() => setEdit("socials")} />
         </div>
 
         <span className="eyebrow" style={{ marginTop: 22 }}>Preferences</span>
         <div className="list">
+          <Row icon="heart" label="Your kind of night" value={`${config.plans.find((x) => x.id === user.plan)?.name} · ages ${user.age_min}–${user.age_max >= 80 ? "80+" : user.age_max}`} onClick={() => setEdit("night")} />
           <Row icon="flame" label="Food & budget" value={`${user.diet_type === "none" ? "Anything" : `${STRICT[user.diet_strict]} ${user.diet_type}`} · ${BUDGET[user.budget - 1]}`} onClick={() => setEdit("food")} />
           <Row icon="globe" label="Drinks, smoking & languages" value={`${DRINKS[user.drinks]} · ${SMOKES[user.smokes] === "No" ? "Non-smoker" : "Smokes"}`} onClick={() => setEdit("habits")} />
           <Row icon="pin" label="Location" value={user.neighborhood} onClick={() => setEdit("place")} />
@@ -66,7 +70,7 @@ export default function Profile({ config, user, setUser, notify }) {
               <Switch on={share.has(key)} label={`Share ${SHARE_LABELS[key]}`} onChange={() => toggleShare(key)} /></div>
           ))}
         </div>
-        <p className="tiny muted">Tablemates only see what's switched on, and only after you share a table. Your email, exact location and contact handle are never shown. Your handle is shared only if you both choose to stay in touch.</p>
+        <p className="tiny muted">Tablemates only see what's switched on, and only after you share a table. Your email and exact location are never shown. Instagram and Facebook also show up when you both choose to stay in touch.</p>
       </div>
 
       {edit === "photo" && (
@@ -115,7 +119,6 @@ function EditSheet({ section: [title, Fields, keys], user, config, notify, onSav
 function Settings({ user, setUser, save, notify, onClose }) {
   const [blocked, setBlocked] = useState([]);
   const [confirm, setConfirm] = useState(false);
-  const [handle, setHandle] = useState(user.contact_handle || "");
   const [geo, setGeo] = useState("unknown");
 
   useEffect(() => {
@@ -138,13 +141,6 @@ function Settings({ user, setUser, save, notify, onClose }) {
           <div><Icon name="shield" className="ic" /><span className="grow">ID check</span><span className="badge">Coming soon</span></div>
         </div>
         <p className="tiny muted">ID verification isn't active yet. Meet in public, stay with your group, and use Report if anything feels off.</p>
-
-        <span className="eyebrow">Contact swap</span>
-        <div className="row">
-          <input className="input grow" value={handle} maxLength={60} placeholder="@instagram or email" onChange={(e) => setHandle(e.target.value)} />
-          <button className="btn small" onClick={() => save({ contact_handle: handle })}>Save</button>
-        </div>
-        <p className="tiny muted">Shown only to people who also chose to stay in touch with you.</p>
 
         <span className="eyebrow">Notifications & location</span>
         <div className="list">

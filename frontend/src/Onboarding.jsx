@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "./api.js";
 import { Icon, Logo } from "./ui.jsx";
-import { AboutFields, BioFields, FoodFields, HabitsFields, InterestsFields, PhotoField, PlaceFields, TableSees } from "./fields.jsx";
+import { AboutFields, BioFields, FoodFields, HabitsFields, InterestsFields, PhotoField, PlaceFields, SocialFields, TableSees } from "./fields.jsx";
 
 const STEPS = [
   { title: "Let's set your place", sub: "First, the basics.", Fields: AboutFields,
@@ -15,7 +15,7 @@ const STEPS = [
   { title: "What lights you up?", sub: "Pick at least three. They're the best conversation starters.", Fields: InterestsFields,
     ok: (f) => (f.interests || []).length >= 3, keys: ["interests"] },
   { title: "Say hello", sub: "Optional, but tables warm up faster with a face and a line.", Fields: null,
-    ok: () => true, keys: ["home_city", "bio"] },
+    ok: () => true, keys: ["home_city", "bio", "instagram", "facebook"] },
 ];
 
 export default function Onboarding({ config, user, setUser, notify }) {
@@ -37,7 +37,7 @@ export default function Onboarding({ config, user, setUser, notify }) {
       if (step < STEPS.length - 1) { setStep(step + 1); window.scrollTo(0, 0); }
       else if (u.onboarded) { setUser(u); notify("You're all set. Welcome to MESA."); }
       else {
-        const gap = STEPS.findIndex((st) => st.keys.some((k) => u[k] == null && k !== "home_city" && k !== "bio"));
+        const gap = STEPS.findIndex((st) => st.keys.some((k) => u[k] == null && !["home_city", "bio", "instagram", "facebook"].includes(k)));
         setError("One answer didn't save. Taking you back to it.");
         if (gap >= 0) setStep(gap);
       }
@@ -62,6 +62,7 @@ export default function Onboarding({ config, user, setUser, notify }) {
             <div className="stack">
               <PhotoField user={user} setUser={(u) => { setUser({ ...u, onboarded: false }); }} notify={notify} />
               <BioFields form={form} set={set} />
+              <SocialFields form={form} set={set} />
               <TableSees user={{ ...form, photo: user.photo }} />
               <p className="tiny muted center">You can choose exactly what your table sees in Profile → Privacy.</p>
             </div>

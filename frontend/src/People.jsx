@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "./api.js";
 import { Avatar, Icon, Sheet } from "./ui.jsx";
+import { Socials } from "./fields.jsx";
 
 export function PersonSheet({ person, tableId, config, onClose, notify, dark = true }) {
   const [mode, setMode] = useState(null); // null | "report" | "block"
@@ -43,11 +44,13 @@ export function PersonSheet({ person, tableId, config, onClose, notify, dark = t
           {!p.interests && !p.bio && facts.length === 0 && (
             <p className="center small muted">{p.first_name} keeps their profile private. You'll find out more at the table.</p>
           )}
-          {p.contact && (
-            <div className="card row"><Icon name="heart" className="ic" />
-              <div className="grow"><div className="tiny muted">You both said yes. Stay in touch:</div><b>{p.contact}</b></div>
+          {(p.instagram || p.facebook) && (
+            <div className="card stack center" style={{ gap: 8 }}>
+              <div className="tiny muted">{p.mutual ? "You both said yes. Stay in touch:" : `${p.first_name} shares this with the table`}</div>
+              <Socials person={p} light={!dark} />
             </div>
           )}
+          {p.mutual && !p.instagram && !p.facebook && <p className="center small muted">You both said yes, but {p.first_name} hasn't added Instagram or Facebook yet.</p>}
           {!p.sample && (
             <div className="row" style={{ gap: 8, paddingTop: 6 }}>
               <button className="btn ghost small grow" onClick={() => setMode("report")}><Icon name="flag" className="ic" /> Report</button>

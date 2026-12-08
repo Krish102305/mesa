@@ -1,5 +1,6 @@
 """MESA backend: JSON API + the built React app."""
 import base64
+import re
 import os
 from datetime import datetime, timedelta, time
 from functools import wraps
@@ -29,7 +30,7 @@ app.teardown_appcontext(db.close)
 INTERESTS = ["Food & markets", "Live music", "Art & museums", "Nightlife", "Outdoors",
              "Photography", "Film", "Books", "Sports", "Tech", "Fashion", "Cooking",
              "Wine & cocktails", "Coffee", "Comedy", "Theatre", "Languages", "History"]
-SHAREABLE = ["photo", "age", "home_city", "languages", "bio", "interests"]
+SHAREABLE = ["photo", "age", "home_city", "languages", "bio", "interests", "socials"]
 DIETS = ["none", "vegetarian", "vegan", "kosher", "halal", "gluten-free", "other"]
 GENDERS = ["woman", "man", "nonbinary", "undisclosed"]
 REPORT_REASONS = ["Made me uncomfortable", "Harassment", "Didn't show up",
@@ -84,7 +85,7 @@ def tablemates(uid):
 def private_view(u):
     """Everything about yourself, for your own screens."""
     keep = ["id", "email", "onboarded", "first_name", "age", "gender", "home_city", "bio",
-            "interests", "contact_handle", "n_languages", "drinks", "smokes", "diet_type",
+            "interests", "instagram", "facebook", "age_min", "age_max", "plan", "n_languages", "drinks", "smokes", "diet_type",
             "diet_strict", "budget", "neighborhood", "share", "notify"]
     out = {k: u[k] for k in keep}
     out["photo"] = f"/api/photo/{u['id']}?v={len(u['photo'])}" if u["photo"] else None
@@ -109,7 +110,18 @@ def card(u, viewer):
     if "interests" in share:
         c["interests"] = u["interests"]
         c["in_common"] = [i for i in u["interests"] if i in viewer["interests"]]
+    if "socials" in share:
+        c.update(socials(u))
     return c
+
+
+def socials(u):
+    out = {}
+    if u["instagram"]:
+        out["instagram"] = u["instagram"]
+    if u["facebook"]:
+        out["facebook"] = u["facebook"]
+    return out
 
 
 # ---------- accounts ----------
@@ -159,6 +171,7 @@ def logout():
 @app.get("/api/config")
 def config():
     return jsonify(demo=DEMO, interests=INTERESTS, shareable=SHAREABLE, diets=DIETS,
+                   plans=[{"id": k, "name": v["name"], "blurb": v["blurb"]} for k, v in places.PLANS.items()],
                    genders=GENDERS, report_reasons=REPORT_REASONS,
                    neighborhoods=sorted((n["name"], n["borough"]) for n in places.NEIGHBORHOODS))
 
@@ -168,6 +181,16 @@ def get_me():
     if "uid" not in session:
         return jsonify(user=None)
     return jsonify(user=private_view(me()))
+
+
+def clean_handle(value):
+    """Accept @name, name or a profile link. Returns the username, None or False."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    value = re.sub(r"^(https?://)?(www\.|m\.)?(instagram|facebook)\.com/", "", value).strip("/@ ")
+    value = value.split("?")[0]
+    return value if re.fullmatch(r"[A-Za-z0-9._-]{1,50}", value) else False
 
 
 def _int(data, key, lo, hi):
@@ -208,9 +231,28 @@ def update_me():
             if data[key] not in allowed:
                 return fail(f"Pick a {key.replace('_', ' ')}.")
             fields[key] = data[key]
-    for key, limit in [("home_city", 40), ("bio", 160), ("contact_handle", 60)]:
+    for key, limit in [("home_city", 40), ("bio", 160)]:
         if key in data:
             fields[key] = (data[key] or "").strip()[:limit] or None
+    for key in ("instagram", "facebook"):
+        if key in data:
+            handle = clean_handle(data[key])
+            if handle is False:
+                return fail(f"That doesn't look like a {key.title()} username.")
+            fields[key] = handle
+    if "plan" in data:
+        if data["plan"] not in places.PLANS:
+            return fail("Pick what you'd like to do.")
+        fields["plan"] = data["plan"]
+    if "age_min" in data or "age_max" in data:
+        try:
+            lo = _int(data, "age_min", 18, 99) or user["age_min"]
+            hi = _int(data, "age_max", 18, 99) or user["age_max"]
+        except (ValueError, TypeError):
+            return fail("Ages go from 18 to 99.")
+        if lo > hi or hi - lo < 4:
+            return fail("Leave at least a 4-year age range.")
+        fields["age_min"], fields["age_max"] = lo, hi
     if "interests" in data:
         fields["interests"] = [i for i in INTERESTS if i in data["interests"]][:8]
     if "share" in data:
@@ -316,6 +358,12 @@ def _table_payload(table_id, user, t):
         if item["unlocked"]:
             item.update(stop)
             item["icebreakers"] = night.icebreakers(table_id, i)
+        elif i == table["unlocked"]:
+            # the next stop: a circle around the current stop, never the place itself
+            prev = table["stops"][i - 1]
+            reach = places.km(prev["lat"], prev["lng"], stop["lat"], stop["lng"])
+            item["hint"] = {"lat": prev["lat"], "lng": prev["lng"],
+                            "radius": round(max(reach * 1000 * 1.3, 350), -1)}
         stops.append(item)
     cur.execute("SELECT * FROM feedback WHERE table_id = %s AND user_id = %s",
                 (table_id, user["id"]))
@@ -334,10 +382,12 @@ def _table_payload(table_id, user, t):
             continue
         c = card(m, user)
         if m["id"] in mutual:
-            c["contact"] = m["contact_handle"] or "No handle added yet"
+            c.update(socials(m))
+            c["mutual"] = True
         others.append(c)
     return {
         "id": table_id, "night": day.isoformat(), "area": places.HUBS[table["hub"]]["name"],
+        "plan": places.PLANS[table["plan"]]["name"], "hub": table["hub"],
         "note": table["note"], "unlocked": table["unlocked"], "stops": stops,
         "people": others, "me": card(user, user), "size": len(members),
         "wrap_open": table["unlocked"] >= 3 or t >= when["wrap"],
@@ -582,6 +632,104 @@ def nights():
         else:
             past.append({"night": r["night"].isoformat(), "not_seated": True})
     return jsonify(upcoming=upcoming, past=past)
+
+
+# ---------- group chat ----------
+
+def _chat_rows(table_id, viewer, after=0):
+    cur = db.cursor()
+    cur.execute("""SELECT m.id, m.user_id, m.body, m.created_at, u.first_name, u.is_sample
+                   FROM messages m JOIN users u ON u.id = m.user_id
+                   WHERE m.table_id = %s AND m.id > %s
+                   AND m.user_id NOT IN (SELECT blocked FROM blocks WHERE blocker = %s)
+                   ORDER BY m.id LIMIT 300""", (table_id, after, viewer))
+    return [{"id": r["id"], "user_id": r["user_id"], "first_name": r["first_name"],
+             "sample": r["is_sample"], "body": r["body"], "at": r["created_at"].isoformat(),
+             "mine": r["user_id"] == viewer} for r in cur.fetchall()]
+
+
+@app.get("/api/tables/<int:table_id>/messages")
+@login_required
+def messages(table_id):
+    if session["uid"] not in _member_ids(table_id):
+        abort(404)
+    return jsonify(messages=_chat_rows(table_id, session["uid"], int(request.args.get("after", 0))))
+
+
+@app.post("/api/tables/<int:table_id>/messages")
+@login_required
+def send_message(table_id):
+    if session["uid"] not in _member_ids(table_id):
+        abort(404)
+    body = (request.get_json(force=True).get("body") or "").strip()[:500]
+    if not body:
+        return fail("Write a message first.")
+    db.cursor().execute("INSERT INTO messages (table_id, user_id, body) VALUES (%s, %s, %s)",
+                        (table_id, session["uid"], body))
+    return jsonify(messages=_chat_rows(table_id, session["uid"],
+                                       int(request.get_json(force=True).get("after", 0))))
+
+
+# ---------- map ----------
+
+@app.get("/api/map")
+@login_required
+def explore_map():
+    user = me()
+    hood = places.HOOD_BY_NAME.get(user["neighborhood"])
+    hub = user["hub"] if user["hub"] is not None else 1
+    return jsonify(center={"lat": hood["lat"], "lng": hood["lng"]} if hood else places.HUBS[hub],
+                   neighborhood=user["neighborhood"], area=places.HUBS[hub]["name"],
+                   spots=places.map_spots(hub))
+
+
+# ---------- example table ----------
+
+EXAMPLE_CHAT = [
+    (1, "Hi all! Excited for tonight 🙌"),
+    (2, "Hey! First time doing one of these. See you at {stop}?"),
+    (0, "Hi everyone! I'll be there right at 6:30."),
+    (3, "Same. Anyone been to {stop} before?"),
+    (1, "Not yet, but I hear the small plates are great."),
+]
+
+
+@app.get("/api/example")
+@login_required
+def example_table():
+    """A made-up table of sample travelers, so people can see what a set table looks like."""
+    user = me()
+    hub = user["hub"] if user["hub"] is not None else 1
+    cur = db.cursor()
+    cur.execute("""SELECT * FROM users WHERE is_sample ORDER BY (hub = %s) DESC,
+                   (pool = %s) DESC, abs(age - %s), id LIMIT 4""",
+                (hub, user["pool"], user["age"] or 30))
+    people = cur.fetchall()
+    when = night.times(now().date())
+    clock = [when["start"], when["stop2"], when["stop3"]]
+    stops = places.pick_stops(hub, user["id"], (), user["plan"])
+    shown = []
+    for i, s in enumerate(stops):
+        item = {"n": i + 1, "course": s["course"], "time": clock[i].isoformat(),
+                "walk": s.get("walk"), "unlocked": i == 0}
+        if i == 0:
+            item.update(s)
+            item["icebreakers"] = night.icebreakers(user["id"], 0)
+        shown.append(item)
+    chat = []
+    for k, (who, text) in enumerate(EXAMPLE_CHAT):
+        p = user if who == 0 else people[(who - 1) % len(people)]
+        chat.append({"id": k + 1, "user_id": p["id"], "first_name": p["first_name"],
+                     "sample": p["is_sample"], "body": text.format(stop=stops[0]["name"]),
+                     "at": when["match_at"].isoformat(), "mine": who == 0})
+    return jsonify({
+        "id": 0, "example": True, "night": when["start"].date().isoformat(),
+        "area": places.HUBS[hub]["name"], "plan": places.PLANS[user["plan"]]["name"],
+        "hub": hub, "note": "Example table: these are sample travelers", "unlocked": 1,
+        "stops": shown, "people": [card(p, user) for p in people], "me": card(user, user),
+        "size": len(people) + 1, "wrap_open": False, "feedback": False, "connects": [],
+        "chat": chat,
+    })
 
 
 # ---------- demo clock ----------

@@ -59,7 +59,7 @@ def _as_stop(row, course):
             "lat": lat, "lng": lng, "course": course}
 
 
-def _pick(rng, rows, near=None, avoid=(), limit_km=1.0, keep=None):
+def _pick(rng, rows, near=None, avoid=(), limit_km=0.75, keep=None):
     rows = [r for r in rows if r[0] not in avoid and (keep is None or keep(r))]
     if not rows:
         return None
@@ -71,24 +71,55 @@ def _pick(rng, rows, near=None, avoid=(), limit_km=1.0, keep=None):
     return rng.choice(rows)
 
 
-def pick_stops(hub, seed, diets=()):
+# What people can choose to do. Each plan is three stops: (label, kinds of place).
+PLANS = {
+    "classic": {"name": "Classic dinner", "blurb": "Drinks, a main course, then dessert",
+                "stops": [("Drinks & small plates", ["start", "small"]), ("Main course", ["main", "small"]),
+                          ("Dessert or a nightcap", ["sweet", "start"])]},
+    "bars": {"name": "Bar hop", "blurb": "Three bars, small bites along the way",
+             "stops": [("First round", ["start"]), ("Second bar", ["start", "small"]),
+                       ("Nightcap", ["start"])]},
+    "foodie": {"name": "Food crawl", "blurb": "Three different kitchens, no big meal",
+               "stops": [("Small plates", ["small"]), ("Something different", ["main"]),
+                         ("Sweet finish", ["sweet"])]},
+    "sober": {"name": "Alcohol-free", "blurb": "Good food and dessert, no bars",
+              "stops": [("Small plates", ["small", "main"]), ("Main course", ["main"]),
+                        ("Dessert", ["sweet"])]},
+}
+
+
+def pick_stops(hub, seed, diets=(), plan="classic"):
     """Three walkable stops for one table. diets: strict diet types at the table."""
     rng = random.Random(seed)
     pools = STOPS[hub]
     allowed = set.intersection(*(DIET_CUISINES[d] for d in diets)) if diets else None
     diet_ok = (lambda r: r[1] in allowed) if allowed else None
+    used, out, prev = set(), [], None
+    for i, (course, kinds) in enumerate(PLANS.get(plan, PLANS["classic"])["stops"]):
+        rows = [r for k in kinds for r in pools[k]] or pools["main"]
+        keep = diet_ok if i == 1 else None  # the main stop follows the table's diet
+        row = _pick(rng, rows, prev, used, keep=keep) or _pick(rng, rows, prev, used)
+        stop = _as_stop(row, course)
+        if prev:
+            stop["walk"] = walk_minutes(prev, stop)
+        if i == 1 and allowed:
+            stop["diet_note"] = ("Picked with your table's diet in mind. Check the menu."
+                                 if row[1] in allowed else
+                                 "Fewest options nearby for your table's diet. Check the menu.")
+        used.add(row[0])
+        out.append(stop)
+        prev = stop
+    return out
 
-    first = _pick(rng, pools["start"] + pools["small"])
-    one = _as_stop(first, "Drinks & small plates")
-    main = (_pick(rng, pools["main"] + pools["small"], one, {first[0]}, keep=diet_ok)
-            or _pick(rng, pools["main"], one, {first[0]}))
-    two = _as_stop(main, "Main course")
-    last = _pick(rng, pools["sweet"] + pools["start"], two, {first[0], main[0]})
-    three = _as_stop(last, "Dessert or a nightcap")
-    two["walk"] = walk_minutes(one, two)
-    three["walk"] = walk_minutes(two, three)
-    if allowed and main[1] not in allowed:
-        two["diet_note"] = "Fewest options nearby for your table's diet. Check the menu."
-    elif allowed:
-        two["diet_note"] = "Picked with your table's diet in mind. Check the menu."
-    return [one, two, three]
+
+def map_spots(hub):
+    """Sample places in one area for the explore map."""
+    kind_of = {"start": "bar", "small": "dinner", "main": "dinner", "sweet": "dessert"}
+    seen, spots = set(), []
+    for kind, rows in STOPS[hub].items():
+        for name, cuisine, address, lat, lng in rows:
+            if name not in seen:
+                seen.add(name)
+                spots.append({"name": name, "cuisine": cuisine, "address": address,
+                              "lat": lat, "lng": lng, "kind": kind_of[kind]})
+    return spots

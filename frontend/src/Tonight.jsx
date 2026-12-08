@@ -5,10 +5,12 @@ import { api, clock, day, mapsLink } from "./api.js";
 import { Avatar, Icon, Logo, Sheet, Spinner } from "./ui.jsx";
 import { PersonSheet } from "./People.jsx";
 import StopMap from "./StopMap.jsx";
+import { ChatSheet, lastSeen, useMessages } from "./Chat.jsx";
+import { NightFields, Socials } from "./fields.jsx";
 
 const STAGE_NEWS = {
   setting: "Joining closed. We're setting the tables.",
-  seated: "Your table is set! Meet your group.",
+  seated: "Your table is set! Say hi in the group chat.",
   not_seated: "Not enough travelers nearby tonight.",
 };
 
@@ -16,6 +18,7 @@ export default function Tonight(ctx) {
   const { notify, user } = ctx;
   const [state, setState] = useState(null);
   const [skew, setSkew] = useState(0);
+  const [example, setExample] = useState(null);
   const last = useRef({});
 
   const load = useCallback((promise) => promise.then((s) => {
@@ -38,7 +41,20 @@ export default function Tonight(ctx) {
   }, [refresh]);
 
   if (!state) return <div className="evening loading"><Spinner /></div>;
-  const props = { ...ctx, state, skew, act, refresh };
+  const showExample = () => api("/example").then(setExample).catch((e) => notify(e.message));
+  const props = { ...ctx, state, skew, act, refresh, showExample };
+
+  if (example) {
+    return (
+      <div className="evening">
+        <div className="topbar">
+          <button className="iconbtn" aria-label="Back" onClick={() => setExample(null)} style={{ color: "var(--night-ink)" }}><Icon name="back" /></button>
+          <span className="badge" style={{ background: "#ffe58f", color: "#4a3800" }}>Example</span>
+        </div>
+        <div className="screen stack"><Seated {...props} table={example} /></div>
+      </div>
+    );
+  }
 
   return (
     <div className="evening">
@@ -83,10 +99,10 @@ function Countdown({ to, skew }) {
 function Timeline({ times, upTo = 0 }) {
   const rows = [
     [times.join_closes, "Joining closes"],
-    [times.match_at, "Tables set · meet your group"],
-    [times.start, "Stop 1 · drinks & small plates"],
-    [times.stop2, "Stop 2 · main course, revealed by QR"],
-    [times.stop3, "Stop 3 · dessert or a nightcap"],
+    [times.match_at, "Tables set · group chat opens"],
+    [times.start, "Stop 1 · meet your table"],
+    [times.stop2, "Stop 2 · revealed by QR at the table"],
+    [times.stop3, "Stop 3 · revealed by QR at the table"],
   ];
   return (
     <div className="timeline">
@@ -99,10 +115,13 @@ function Timeline({ times, upTo = 0 }) {
   );
 }
 
-function Open({ state, skew, act, user, setTab }) {
+function Open({ state, skew, act, user, setTab, config, setUser, notify, showExample }) {
   const [busy, setBusy] = useState(false);
+  const [prefs, setPrefs] = useState(false);
   const run = async (path) => { setBusy(true); await act(path); setBusy(false); };
   const label = state.is_today ? "Tonight" : "Tomorrow night";
+  const plan = config.plans.find((p) => p.id === user.plan);
+  const ages = `${user.age_min}–${user.age_max >= 80 ? "80+" : user.age_max}`;
 
   return (
     <>
@@ -114,19 +133,24 @@ function Open({ state, skew, act, user, setTab }) {
         {!state.joined ? (
           <>
             <h2>A table for five is waiting in <em className="italic">{user.area}</em>.</h2>
-            <p className="muted">Three stops, each a short walk apart. You'll meet your group at 5:45 PM.</p>
+            <p className="muted">Three stops, a short walk apart. Tables are set at 6:30 AM, 12 hours before dinner, so you can chat with your group all day.</p>
             <div>
               <p className="tiny muted" style={{ marginBottom: 8 }}>Joining closes in</p>
               <Countdown to={state.times.join_closes} skew={skew} />
             </div>
-            <button className="btn glow block big" disabled={busy} onClick={() => run("/tonight/join")}>
-              <Icon name="flame" className="ic" /> Join a Table Hop {state.is_today ? "Tonight" : "Tomorrow"}
+            <button className="btn glow block big" disabled={busy} onClick={() => setPrefs(true)}>
+              <Icon name="flame" className="ic" /> Find a table {state.is_today ? "tonight" : "for tomorrow"}
             </button>
           </>
         ) : (
           <>
             <h2>You're in. <em className="italic">Dress for a walk.</em></h2>
-            <p className="muted">We'll seat you at 5:45 PM and show your group and the first stop.</p>
+            <p className="muted">At 6:30 AM you'll see your group and the first stop, and the group chat opens.</p>
+            <button className="card row" onClick={() => setPrefs(true)} style={{ width: "100%", textAlign: "left", color: "inherit" }}>
+              <span style={{ fontSize: 22 }}>{{ classic: "🍷", bars: "🍸", foodie: "🥟", sober: "🍵" }[user.plan]}</span>
+              <span className="grow"><b>{plan?.name}</b><span className="small muted"> · ages {ages}</span></span>
+              <span className="small" style={{ color: "var(--accent-2)" }}>Change</span>
+            </button>
             <div>
               <p className="tiny muted" style={{ marginBottom: 8 }}>Tables are set in</p>
               <Countdown to={state.times.match_at} skew={skew} />
@@ -140,8 +164,13 @@ function Open({ state, skew, act, user, setTab }) {
           </p>
         )}
       </div>
+      <button className="chat-btn" onClick={showExample}>
+        <Icon name="sparkle" className="ic" />
+        <span className="grow"><b>See an example table</b><div className="preview-line">Sample travelers, stops, map and group chat</div></span>
+        <Icon name="chev" className="ic" />
+      </button>
       <div className="card stack">
-        <span className="eyebrow">How the night goes</span>
+        <span className="eyebrow">How the day goes</span>
         <Timeline times={state.times} />
       </div>
       <div className="card row" onClick={() => setTab("profile")} style={{ cursor: "pointer" }}>
@@ -149,7 +178,35 @@ function Open({ state, skew, act, user, setTab }) {
         <p className="grow small">You choose what your table sees. Only your first name is always shown.</p>
         <Icon name="chev" className="ic" />
       </div>
+      {prefs && <PrefsSheet user={user} config={config} setUser={setUser} notify={notify} joined={state.joined}
+        onClose={() => setPrefs(false)} onJoin={() => run("/tonight/join")} />}
     </>
+  );
+}
+
+function PrefsSheet({ user, config, setUser, notify, joined, onClose, onJoin }) {
+  const [form, setForm] = useState({ plan: user.plan, age_min: user.age_min, age_max: user.age_max });
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    setBusy(true);
+    try {
+      const r = await api("/me", { method: "PUT", body: form });
+      setUser(r.user);
+      if (!joined) await onJoin();
+      onClose();
+    } catch (e) { notify(e.message); setBusy(false); }
+  }
+  return (
+    <Sheet onClose={onClose}>
+      <div className="stack">
+        <h2>{joined ? "Your kind of night" : "Find a table"}</h2>
+        <p className="small muted">The model seats you with travelers like you. These choices narrow it down.</p>
+        <NightFields form={form} set={(patch) => setForm((f) => ({ ...f, ...patch }))} config={config} />
+        <button className="btn accent block big" disabled={busy} onClick={go}>
+          {joined ? "Save" : <><Icon name="flame" className="ic" /> Join</>}
+        </button>
+      </div>
+    </Sheet>
   );
 }
 
@@ -157,9 +214,9 @@ function Setting() {
   return (
     <div className="setting">
       <div className="candle-ring" />
-      <span className="eyebrow">5:30 PM · joining closed</span>
+      <span className="eyebrow">6:00 AM · joining closed</span>
       <h1 style={{ marginTop: 12 }}>Setting the tables…</h1>
-      <p className="muted" style={{ marginTop: 10 }}>We're seating you with travelers you'll get along with. Your group shows up here at 5:45 PM.</p>
+      <p className="muted" style={{ marginTop: 10 }}>We're seating you with travelers you'll get along with. Your group and the chat show up here at 6:30 AM.</p>
     </div>
   );
 }
@@ -181,25 +238,28 @@ function NotSeated({ state, act }) {
 
 // ---------- seated ----------
 
-function Seated({ state, skew, act, refresh, config, notify, user }) {
-  const t = state.table;
+function Seated({ state, skew, refresh, config, notify, user, table }) {
+  const t = table || state.table;
+  const example = !!t.example;
   const [person, setPerson] = useState(null);
   const [scan, setScan] = useState(false);
   const [wrap, setWrap] = useState(false);
+  const [chat, setChat] = useState(false);
   const unlockedStops = t.stops.filter((s) => s.unlocked);
   const now = useNow(skew);
-  const started = now >= new Date(state.times.start);
+  const started = !example && now >= new Date(state.times.start);
 
   return (
     <>
       <div>
-        <span className="eyebrow">{started ? "Tonight · live" : "Your table tonight"}</span>
+        <span className="eyebrow">{example ? "Example · what a set table looks like" : started ? "Tonight · live" : "Your table tonight"}</span>
         <h1 style={{ marginTop: 8 }}>{started ? <>Enjoy stop {t.unlocked}<em className="italic">.</em></> : <>Meet your table<em className="italic">.</em></>}</h1>
-        <p className="muted" style={{ marginTop: 6 }}>{t.size} travelers · {t.area}. Tap anyone to say hi.</p>
+        <p className="muted" style={{ marginTop: 6 }}>{t.plan} · {t.size} travelers · {t.area}. Tap anyone to see their profile.</p>
       </div>
       {t.note && <span className="pill accent" style={{ alignSelf: "flex-start" }}><Icon name="sparkle" />{t.note}</span>}
       <TableViz table={t} onPick={setPerson} />
-      {!started && (
+      <ChatButton table={t} onOpen={() => setChat(true)} />
+      {!started && !example && (
         <div className="card row">
           <Icon name="clock" className="ic" />
           <div className="grow"><b>Meet at stop 1 at {clock(t.stops[0].time)}</b>
@@ -208,7 +268,7 @@ function Seated({ state, skew, act, refresh, config, notify, user }) {
       )}
       <StopMap stops={unlockedStops} current={t.unlocked} />
       {t.stops.map((s) => (
-        <StopCard key={s.n} stop={s} table={t} onScan={() => setScan(true)} started={started} />
+        <StopCard key={s.n} stop={s} table={t} onScan={() => setScan(true)} started={started} example={example} />
       ))}
       {t.wrap_open && (
         <div className="join-hero stack center">
@@ -222,7 +282,25 @@ function Seated({ state, skew, act, refresh, config, notify, user }) {
       {person && <PersonSheet person={person} tableId={t.id} config={config} notify={notify} onClose={() => { setPerson(null); refresh(); }} />}
       {scan && <ScanSheet state={state} refresh={refresh} notify={notify} onClose={() => setScan(false)} />}
       {wrap && <WrapSheet table={t} user={user} notify={notify} onClose={() => { setWrap(false); refresh(); }} />}
+      {chat && <ChatSheet table={t} people={t.people} notify={notify} onClose={() => setChat(false)} readOnly={example} preset={example ? t.chat : undefined} />}
     </>
+  );
+}
+
+function ChatButton({ table, onOpen }) {
+  const [live] = useMessages(table.example ? null : table.id, 8000);
+  const msgs = table.example ? table.chat : live;
+  const latest = msgs[msgs.length - 1];
+  const unread = table.example ? 0 : msgs.filter((m) => !m.mine && m.id > lastSeen(table.id)).length;
+  return (
+    <button className="chat-btn" onClick={onOpen}>
+      <Icon name="chat" className="ic" />
+      <span className="grow" style={{ minWidth: 0 }}>
+        <b>Table chat</b>
+        <div className="preview-line">{latest ? `${latest.mine ? "You" : latest.first_name}: ${latest.body}` : "Say hi to your table"}</div>
+      </span>
+      {unread > 0 ? <span className="unread">{unread}</span> : <Icon name="chev" className="ic" />}
+    </button>
   );
 }
 
@@ -256,7 +334,7 @@ function TableViz({ table, onPick }) {
   );
 }
 
-function StopCard({ stop, table, onScan, started }) {
+function StopCard({ stop, table, onScan, started, example }) {
   const isNext = !stop.unlocked && stop.n === table.unlocked + 1;
   if (!stop.unlocked) {
     return (
@@ -269,7 +347,7 @@ function StopCard({ stop, table, onScan, started }) {
         </div>
         <div className="body stack">
           <p className="small muted"><Icon name="walk" className="ic" /> About {stop.walk} min walk from stop {stop.n - 1}</p>
-          {isNext && (
+          {isNext && !example && (
             <button className="btn light block" onClick={onScan} disabled={!started}>
               <Icon name="qr" className="ic" /> {started ? "Scan the table card" : "Unlocks after 6:30 PM"}
             </button>
@@ -416,7 +494,6 @@ function WrapSheet({ table, user, notify, onClose }) {
   const [rating, setRating] = useState(0);
   const [likes, setLikes] = useState([true, true, true]);
   const [picks, setPicks] = useState(table.connects);
-  const [handle, setHandle] = useState(user.contact_handle || "");
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const real = table.people.filter((p) => !p.sample);
@@ -424,7 +501,6 @@ function WrapSheet({ table, user, notify, onClose }) {
   async function save() {
     setBusy(true);
     try {
-      if (handle !== (user.contact_handle || "")) await api("/me", { method: "PUT", body: { contact_handle: handle } });
       await api("/feedback", { method: "POST", body: { table_id: table.id, rating, stop_likes: likes, dine_again: picks, comment } });
       await api("/connect", { method: "POST", body: { table_id: table.id, user_ids: picks } });
       notify("Thanks! See you at another table.");
@@ -451,20 +527,19 @@ function WrapSheet({ table, user, notify, onClose }) {
           </div>
         ))}
         <span className="eyebrow" style={{ marginTop: 18 }}>Stay in touch</span>
-        <p className="small muted">Pick who you'd like to see again. Only people who pick you back see your handle.</p>
+        <p className="small muted">Pick who you'd like to see again. Only people who pick you back see your Instagram and Facebook.</p>
         {real.length === 0 && <p className="small muted">Your tablemates tonight were sample travelers.</p>}
         {real.map((p) => (
           <button key={p.id} className="row card" style={{ textAlign: "left", width: "100%", color: "inherit" }}
             onClick={() => setPicks(picks.includes(p.id) ? picks.filter((x) => x !== p.id) : [...picks, p.id])}>
             <Avatar person={p} size={40} />
-            <span className="grow"><b>{p.first_name}</b>{p.contact && <span className="small muted"> · {p.contact}</span>}</span>
+            <span className="grow"><b>{p.first_name}</b>{p.mutual && <span className="small muted"> · connected</span>}</span>
             <span className={`switch ${picks.includes(p.id) ? "on" : ""}`} />
           </button>
         ))}
-        <label className="field"><span style={{ color: "var(--night-muted)" }}>Your handle (Instagram, email…)</span>
-          <input className="input" value={handle} maxLength={60} placeholder="@yourname" onChange={(e) => setHandle(e.target.value)}
-            style={{ background: "var(--night-3)", borderColor: "var(--night-line)" }} />
-        </label>
+        {!user.instagram && !user.facebook && (
+          <p className="small" style={{ color: "var(--accent-2)" }}>Add your Instagram or Facebook in Profile so connections can find you.</p>
+        )}
         <textarea className="input" placeholder="Anything we should know? (optional)" value={comment} maxLength={1000}
           onChange={(e) => setComment(e.target.value)} style={{ background: "var(--night-3)", borderColor: "var(--night-line)" }} />
         <button className="btn glow block big" disabled={!rating || busy} onClick={save}>Send</button>
@@ -476,9 +551,9 @@ function WrapSheet({ table, user, notify, onClose }) {
 // ---------- demo clock ----------
 
 const MOMENTS = [
-  ["16:00", "4:00 PM", "Joining is open"],
-  ["17:35", "5:35 PM", "Setting tables"],
-  ["17:46", "5:46 PM", "Meet your table"],
+  ["05:00", "5:00 AM", "Joining is open"],
+  ["06:10", "6:10 AM", "Setting tables"],
+  ["06:31", "6:31 AM", "Tables set · chat"],
   ["18:31", "6:31 PM", "At stop 1"],
   ["19:31", "7:31 PM", "Scan for stop 2"],
   ["20:46", "8:46 PM", "Scan for stop 3"],
@@ -495,7 +570,7 @@ function DemoClock({ state, act }) {
         <Sheet onClose={() => setOpen(false)}>
           <div className="stack">
             <h2>Demo clock</h2>
-            <p className="small muted">Jump through tonight without waiting. Only you see this time. Tables form when anyone reaches 5:45 PM.</p>
+            <p className="small muted">Jump through tonight without waiting. Only you see this time. Tables form when anyone reaches 6:30 AM.</p>
             <div className="clock-grid">
               {MOMENTS.map(([at, label, sub]) => (
                 <button key={at} onClick={() => go("/demo/clock", { at })}><b>{label}</b><span>{sub}</span></button>

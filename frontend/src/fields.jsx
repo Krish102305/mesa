@@ -210,11 +210,81 @@ export function TableSees({ user }) {
         </div>
       </div>
       {share.has("bio") && user.bio && <p className="serif italic" style={{ marginTop: 12 }}>“{user.bio}”</p>}
+      {share.has("socials") && (user.instagram || user.facebook) && <div style={{ marginTop: 12 }}><Socials person={user} light /></div>}
       {share.has("interests") && user.interests.length > 0 && (
         <div className="chips" style={{ marginTop: 12 }}>
           {user.interests.map((i) => <span key={i} className="pill">{i}</span>)}
         </div>
       )}
+    </div>
+  );
+}
+
+export function SocialFields({ form, set }) {
+  return (
+    <div className="stack">
+      <label className="field"><span><Icon name="insta" className="ic" /> Instagram</span>
+        <input className="input" value={form.instagram || ""} placeholder="@username" autoCapitalize="none" autoCorrect="off"
+          onChange={(e) => set({ instagram: e.target.value })} />
+      </label>
+      <label className="field"><span><Icon name="fb" className="ic" /> Facebook</span>
+        <input className="input" value={form.facebook || ""} placeholder="username or profile link" autoCapitalize="none" autoCorrect="off"
+          onChange={(e) => set({ facebook: e.target.value })} />
+      </label>
+      <p className="tiny muted">Hidden by default. Tablemates see them only if you switch on “Instagram & Facebook” in Privacy, or when you both choose to stay in touch.</p>
+    </div>
+  );
+}
+
+export function Socials({ person, light = false }) {
+  if (!person.instagram && !person.facebook) return null;
+  const color = light ? "var(--accent)" : "var(--accent-2)";
+  return (
+    <div className="socials row wrap" style={{ gap: 14, justifyContent: "center" }}>
+      {person.instagram && <a href={`https://instagram.com/${person.instagram}`} target="_blank" rel="noreferrer" style={{ color }}>
+        <Icon name="insta" className="ic" />@{person.instagram}</a>}
+      {person.facebook && <a href={`https://facebook.com/${person.facebook}`} target="_blank" rel="noreferrer" style={{ color }}>
+        <Icon name="fb" className="ic" />{person.facebook}</a>}
+    </div>
+  );
+}
+
+const PLAN_EMOJI = { classic: "🍷", bars: "🍸", foodie: "🥟", sober: "🍵" };
+
+export function AgeRange({ lo, hi, onChange }) {
+  const MIN = 18, MAX = 80;
+  const pct = (v) => ((v - MIN) / (MAX - MIN)) * 100;
+  return (
+    <div>
+      <div className="row between"><span className="range-label">{lo} – {hi >= MAX ? `${MAX}+` : hi}</span>
+        <span className="small muted">years old</span></div>
+      <div className="range">
+        <div className="track"><div className="fill" style={{ left: `${pct(lo)}%`, width: `${pct(Math.min(hi, MAX)) - pct(lo)}%` }} /></div>
+        <input type="range" min={MIN} max={MAX} value={lo} aria-label="Youngest"
+          onChange={(e) => onChange(Math.min(Number(e.target.value), hi - 4), hi)} />
+        <input type="range" min={MIN} max={MAX} value={Math.min(hi, MAX)} aria-label="Oldest"
+          onChange={(e) => { const v = Number(e.target.value); onChange(lo, Math.max(v === MAX ? 99 : v, lo + 4)); }} />
+      </div>
+    </div>
+  );
+}
+
+export function NightFields({ form, set, config }) {
+  return (
+    <div className="stack">
+      <div className="field"><span>What would you like to do?</span>
+        <div className="plans">
+          {config.plans.map((p) => (
+            <button type="button" key={p.id} className={`plan ${form.plan === p.id ? "on" : ""}`} onClick={() => set({ plan: p.id })}>
+              <span className="emoji">{PLAN_EMOJI[p.id]}</span><b>{p.name}</b><span>{p.blurb}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="field"><span>Who you'd like at your table</span>
+        <AgeRange lo={form.age_min ?? 18} hi={form.age_max ?? 99} onChange={(age_min, age_max) => set({ age_min, age_max })} />
+        <p className="tiny muted" style={{ marginTop: 6 }}>We only seat you with people in your range, who also have you in theirs.</p>
+      </div>
     </div>
   );
 }

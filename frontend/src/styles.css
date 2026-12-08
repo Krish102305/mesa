@@ -309,3 +309,70 @@ textarea.input { resize: none; min-height: 84px; }
 .sheet.dark .btn.ghost { color: var(--night-ink); box-shadow: inset 0 0 0 1.5px var(--night-line); }
 .sheet.dark .switch:not(.on) { background: #4a3d4c; }
 .nav button span { white-space: nowrap; }
+
+/* ---------- group chat ---------- */
+.chat { display: flex; flex-direction: column; height: 80dvh; margin: -4px -20px -24px; }
+.chat-head { padding: 0 16px 12px 20px; border-bottom: 1px solid var(--night-line); }
+.chat-head .faces { display: flex; }
+.chat-head .faces > * + * { margin-left: -8px; }
+.chat-head .faces .avatar { box-shadow: 0 0 0 2px var(--night-2); }
+.chat-body { flex: 1; overflow-y: auto; padding: 8px 16px; }
+.msg { display: flex; gap: 8px; margin-top: 3px; }
+.msg.first { margin-top: 12px; }
+.msg-av { width: 28px; flex: none; }
+.msg.mine { justify-content: flex-end; }
+.msg > div:last-child { max-width: 78%; }
+.msg-name { font-size: 12px; color: var(--night-muted); margin: 0 0 3px 4px; display: flex; gap: 6px; align-items: center; }
+.msg-name .badge { padding: 3px 5px; font-size: 9px; }
+.bubble { background: var(--night-3); padding: 9px 13px; border-radius: 18px; font-size: 15px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.mine .bubble { background: linear-gradient(135deg, #e0703f, var(--accent)); color: #fff; }
+.msg-time { font-size: 11px; color: var(--night-muted); margin: 3px 6px 0; }
+.msg.mine .msg-time { text-align: right; }
+.chat-input { padding: 10px 12px calc(12px + var(--safe-b)); border-top: 1px solid var(--night-line); gap: 8px; }
+.chat-input .input { background: var(--night-3); border-color: var(--night-line); border-radius: 999px; padding: 12px 16px; }
+.send { width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; display: grid; place-items: center; flex: none; }
+.send:disabled { opacity: 0.4; }
+.send svg { width: 20px; height: 20px; }
+.chat-btn { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid rgba(232, 163, 90, 0.35);
+  background: linear-gradient(135deg, rgba(232, 163, 90, 0.12), rgba(201, 80, 42, 0.08)); color: var(--night-ink); border-radius: 22px; padding: 14px 16px; }
+.chat-btn .preview-line { font-size: 13px; color: var(--night-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.unread { background: var(--accent); color: #fff; font: 600 12px var(--sans); border-radius: 999px; padding: 3px 8px; }
+
+/* ---------- map tab ---------- */
+.mapscreen { position: fixed; inset: 0; max-width: 480px; margin: 0 auto; z-index: 0; }
+.bigmap { position: absolute; inset: 0; background: #ece6dc; }
+.bigmap .leaflet-bottom.leaflet-right { margin-bottom: calc(80px + var(--safe-b)); }
+.map-top { position: absolute; top: 0; left: 0; right: 0; z-index: 500; padding: 14px 14px 0; pointer-events: none; }
+.map-top > * { pointer-events: auto; }
+.map-title { display: inline-flex; flex-direction: column; background: rgba(255, 252, 247, 0.94); backdrop-filter: blur(10px);
+  padding: 10px 14px; border-radius: 16px; box-shadow: var(--shadow); }
+.map-title b { font-size: 18px; }
+.map-chips { margin-top: 10px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.map-chips .chip { box-shadow: var(--shadow); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.map-chips .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.map-card { position: absolute; left: 12px; right: 12px; bottom: calc(86px + var(--safe-b)); z-index: 500; animation: rise 0.25s ease both; }
+.you-pin { width: 22px; height: 22px; border-radius: 50%; background: #2f6fde; border: 4px solid #fff; box-shadow: 0 0 0 6px rgba(47, 111, 222, 0.2), 0 2px 8px rgba(0, 0, 0, 0.3); }
+.route-pin { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font: 600 15px var(--serif); background: var(--ink);
+  color: var(--accent-2); border: 3px solid #fff; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); }
+.hint-tip { background: var(--ink); color: #fff; border: 0; border-radius: 10px; font: 600 12px var(--sans); padding: 6px 10px; box-shadow: none; }
+.hint-tip::before { border-top-color: var(--ink) !important; }
+
+/* ---------- night preferences ---------- */
+.plans { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.plan { text-align: left; border: 1.5px solid var(--line); background: var(--card); border-radius: 18px; padding: 14px; transition: all 0.15s; }
+.plan b { display: block; font: 600 16px var(--serif); margin: 6px 0 2px; }
+.plan span { font-size: 12.5px; color: var(--muted); line-height: 1.35; display: block; }
+.plan .emoji { font-size: 22px; }
+.plan.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: #fffaf2; }
+.range { position: relative; height: 36px; }
+.range input { position: absolute; inset: 0; width: 100%; margin: 0; background: none; pointer-events: none; -webkit-appearance: none; appearance: none; }
+.range input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 28px; height: 28px; border-radius: 50%; background: #fff;
+  border: 2px solid var(--ink); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); cursor: pointer; }
+.range input::-moz-range-thumb { pointer-events: auto; width: 24px; height: 24px; border-radius: 50%; background: #fff; border: 2px solid var(--ink); cursor: pointer; }
+.range .track { position: absolute; left: 14px; right: 14px; top: 16px; height: 4px; border-radius: 2px; background: var(--line); }
+.range .fill { position: absolute; top: 0; height: 4px; border-radius: 2px; background: var(--accent); }
+.range-label { font: 600 26px var(--serif); }
+.socials a { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; text-decoration: none; }
+/* OpenStreetMap tiles, tinted to match each theme */
+.mapbox .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.8) contrast(0.9) saturate(0.5); }
+.bigmap .leaflet-tile-pane { filter: saturate(0.55) sepia(0.12) brightness(1.03); }

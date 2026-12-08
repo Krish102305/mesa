@@ -12,7 +12,7 @@ export default function Nights({ config, notify, setTab }) {
 
   if (!data) return <div className="loading"><Spinner /></div>;
   const tables = data.past.filter((n) => !n.not_seated);
-  const friends = tables.flatMap((t) => t.people.filter((p) => p.contact).map((p) => ({ ...p, night: t.night, tableId: t.id })));
+  const friends = tables.flatMap((t) => t.people.filter((p) => p.mutual).map((p) => ({ ...p, night: t.night, tableId: t.id })));
   const nothing = !data.upcoming.length && !data.past.length;
 
   return (
@@ -48,7 +48,7 @@ export default function Nights({ config, notify, setTab }) {
               {friends.map((p) => (
                 <button key={`${p.tableId}-${p.id}`} onClick={() => setPerson(p)}>
                   <Avatar person={p} size={40} />
-                  <div className="grow"><b>{p.first_name}</b><div className="small muted">{p.contact}</div></div>
+                  <div className="grow"><b>{p.first_name}</b><div className="small muted">{[p.instagram && `@${p.instagram}`, p.facebook].filter(Boolean).join(" · ") || "No socials added yet"}</div></div>
                   <span className="tiny muted">{day(p.night, { month: "short", day: "numeric" })}</span>
                 </button>
               ))}

@@ -9,9 +9,10 @@ import places
 
 NYC = ZoneInfo("America/New_York")
 
-# The evening, in New York time.
-JOIN_CLOSES = time(17, 30)
-MATCH_AT = time(17, 45)
+# The day, in New York time. Tables are set 12 hours before dinner,
+# so groups can chat all day before they meet.
+JOIN_CLOSES = time(6, 0)
+MATCH_AT = time(6, 30)
 START = time(18, 30)
 STOP2 = time(19, 30)
 STOP3 = time(20, 45)
@@ -90,11 +91,12 @@ def _person(row, blocked):
         gender=row["gender"] or "undisclosed", drinks=row["drinks"] or 0,
         smokes=row["smokes"] or 0, diet_strict=row["diet_strict"],
         budget=row["budget"], blocked=blocked.get(row["id"], set()),
-        sample=row["is_sample"])
+        sample=row["is_sample"], age_min=row["age_min"], age_max=row["age_max"],
+        plan=row["plan"])
 
 
 def run_matching(cur, day, demo):
-    """Form tonight's tables once. Called lazily by the first request after 5:45 PM."""
+    """Form tonight's tables once. Called lazily by the first request after 6:30 AM."""
     cur.execute("SELECT pg_advisory_xact_lock(%s)", (day.toordinal(),))
     cur.execute("SELECT 1 FROM nights WHERE night = %s", (day,))
     if cur.fetchone():
@@ -123,12 +125,16 @@ def run_matching(cur, day, demo):
                         if p.id in diet_of and diet_of[p.id]["diet_strict"] == 2
                         and diet_of[p.id]["diet_type"] in places.DIET_CUISINES})
         seed = day.toordinal() * 1000 + min(p.id for p in t.people)
-        stops = places.pick_stops(t.hub, seed, diets)
-        cur.execute("""INSERT INTO tables (night, hub, stops, codes, clash, note)
-                       VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
-                    (day, t.hub, _json(stops), [new_code(), new_code()],
+        plans = [p.plan for p in t.people if not p.sample] or [p.plan for p in t.people]
+        plan = max(sorted(set(plans)), key=plans.count)  # what most people asked for
+        stops = places.pick_stops(t.hub, seed, diets, plan)
+        cur.execute("""INSERT INTO tables (night, hub, plan, stops, codes, clash, note)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                    (day, t.hub, plan, _json(stops), [new_code(), new_code()],
                      matching.clashes(t.people), t.note))
         table_id = cur.fetchone()["id"]
+        if demo:
+            greet(cur, table_id, [p for p in t.people if p.sample], stops[0]["name"], seed)
         for p in t.people:
             cur.execute("INSERT INTO seats (night, user_id, table_id) VALUES (%s, %s, %s)",
                         (day, p.id, table_id))
@@ -136,6 +142,25 @@ def run_matching(cur, day, demo):
         cur.execute("INSERT INTO seats (night, user_id, table_id) VALUES (%s, %s, NULL)",
                     (day, p.id))
     cur.execute("INSERT INTO nights (night) VALUES (%s)", (day,))
+
+
+GREETINGS = [
+    "Hi all! Excited for tonight 🙌",
+    "Hey everyone, first time doing one of these. See you at {stop}!",
+    "Anyone been to {stop} before?",
+    "Hello! I'll be coming from the hotel, should be there right at 6:30.",
+    "Can't wait. I'm the one who'll probably order too much food 😅",
+    "Hi! Any tips for the rest of my week in NYC? Happy to swap recommendations tonight.",
+]
+
+
+def greet(cur, table_id, samples, stop, seed):
+    """Demo only: sample travelers say hi in the group chat so it isn't empty."""
+    rng = random.Random(seed)
+    lines = rng.sample(GREETINGS, min(len(samples), 3))
+    for p, line in zip(samples, lines):
+        cur.execute("INSERT INTO messages (table_id, user_id, body) VALUES (%s, %s, %s)",
+                    (table_id, p.id, line.format(stop=stop)))
 
 
 def _json(v):

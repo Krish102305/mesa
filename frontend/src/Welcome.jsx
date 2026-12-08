@@ -27,7 +27,7 @@ export default function Welcome({ setUser }) {
         })}
       </div>
       <h1>Three stops.<br />Five strangers.<br /><em className="italic">One night</em> in New York.</h1>
-      <p className="lede">Traveling alone? Join a table of fellow travelers for a progressive dinner. Each stop is revealed when you get there.</p>
+      <p className="lede">Traveling alone? Join by 6 AM, meet your table in the group chat, then share a progressive dinner. Each stop is revealed when you get there.</p>
       <div className="courses">
         <div><b>6:30</b><span>Drinks & small plates</span></div>
         <div><b>7:30</b><span>Main course</span></div>

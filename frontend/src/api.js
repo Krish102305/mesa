@@ -38,5 +38,5 @@ export const STRICT = ["Flexible", "Mostly", "Strictly"];
 export const BUDGET = ["$", "$$", "$$$"];
 export const SHARE_LABELS = {
   photo: "Photo", age: "Age", home_city: "Home city", languages: "Languages",
-  bio: "Bio", interests: "Interests",
+  bio: "Bio", interests: "Interests", socials: "Instagram & Facebook",
 };

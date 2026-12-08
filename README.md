@@ -1,8 +1,14 @@
 # MESA
 
-Progressive dinners for travelers in New York. Join by 5:30 PM, meet a table of
-4–6 fellow travelers at 5:45 PM, and walk three stops: drinks, a main course and
-dessert. Each next stop is revealed by scanning the QR code on the table.
+Progressive dinners for travelers in New York. Join by 6:00 AM; at 6:30 AM (12 hours
+before dinner) you're seated with 4–6 fellow travelers and a group chat opens. At
+6:30 PM you walk three stops together. Each next stop is revealed by scanning the QR
+code on the table.
+
+Features: accounts and onboarding, profile with photo and Instagram/Facebook,
+privacy switches, "Find a table" preferences (what you'd like to do + age range),
+table preview, group chat, QR reveals, interactive map, report/block, mutual
+contact swap, ratings, My nights, and an example table.
 
 This is a separate app built on the team's v2 traveler-pool model
 (`model/pools.py`, copied unchanged from the AiProjectTeam- repo). The model runs
@@ -34,8 +40,11 @@ Postgres (schema.sql)
 
 1. The v2 model puts each person in one of 5 pools when they save their profile.
 2. At 5:45 PM, people who joined are grouped by area (13 areas across the five boroughs) and pool.
-3. Hard rules: blocked pairs never sit together; budgets within one level; strict diets get a fitting main course.
-4. Swaps mix genders and avoid the team's clash rules where possible.
+3. Hard rules: blocked pairs never sit together; everyone's age range is respected both ways;
+   budgets within one level; strict diets get a fitting main course.
+4. People who picked the same kind of night (Classic dinner, Bar hop, Food crawl, Alcohol-free)
+   sit together first; the table's plan decides which kinds of stops it gets.
+5. Swaps mix genders and avoid the team's clash rules where possible.
 
 **Too few people** (agreed policy, in order): widen to neighboring areas → allow the
 next-closest pool → (demo only) fill seats with labeled sample travelers → allow a
@@ -46,7 +55,9 @@ table of 3 → otherwise "not enough travelers nearby tonight" with a one-tap "j
 - Tablemates see only your first name plus the fields you switch on (default: photo and interests).
 - Only people who shared a table with you can open your profile or photo.
 - Location is turned into a neighborhood name; coordinates are never saved.
-- Contact handles appear only when both people choose to stay in touch.
+- Instagram/Facebook are hidden unless you switch them on, or you and a tablemate both choose to stay in touch.
+- Only people at your table can read its group chat; messages from people you blocked are hidden.
+- On the map, a locked stop is only shown as a circle around the current stop.
 - Delete account removes everything about you.
 
 ## Run it locally
@@ -68,13 +79,14 @@ DATABASE_URL=postgresql://.../mesa_test python -m pytest -q
 
 ## Demo mode
 
-`DEMO_MODE=1` adds a **demo clock** (jump to 5:46 PM, 7:31 PM, …), 400 clearly
-labeled **sample travelers** (from the team's travelers data, invented first names)
-who fill empty seats, and an on-screen **table card** with the QR code a partner
-venue would show. Leave it off in production.
+`DEMO_MODE=1` adds a **demo clock** (jump to 6:31 AM, 7:31 PM, …), 400 clearly
+labeled **sample travelers** (from the team's travelers data, invented first names),
+about 250 of whom join every night (`DEMO_CROWD=0` turns that off) and say hi in the
+group chat, and an on-screen **table card** with the QR code a partner venue would
+show. Leave it off in production.
 
 ## Not built (by design)
 
-Group chat, swiping, voting, fees, premium, partner dashboard and payments. ID check is a
+Swiping, voting, fees, premium, partner dashboard and payments. ID check is a
 placeholder. Stops are real NYC restaurants (grade A in city inspection data), shown as
 "sample stops": they are not partners and nothing is reserved.
