@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, BUDGET, DRINKS, SHARE_LABELS, SMOKES, STRICT } from "./api.js";
 import { Avatar, Icon, Logo, Sheet, Switch } from "./ui.jsx";
+import { alertsState, askForAlerts } from "./alerts.js";
 import { AboutFields, BioFields, FoodFields, HabitsFields, InterestsFields, NightFields, PhotoField, PlaceFields, SocialFields, TableSees } from "./fields.jsx";
 
 const SECTIONS = {
@@ -120,6 +121,7 @@ function Settings({ user, setUser, save, notify, onClose }) {
   const [blocked, setBlocked] = useState([]);
   const [confirm, setConfirm] = useState(false);
   const [geo, setGeo] = useState("unknown");
+  const [alerts, setAlerts] = useState(alertsState());
 
   useEffect(() => {
     api("/blocks").then((r) => setBlocked(r.blocked));
@@ -144,8 +146,11 @@ function Settings({ user, setUser, save, notify, onClose }) {
 
         <span className="eyebrow">Notifications & location</span>
         <div className="list">
-          <div><Icon name="bell" className="ic" /><span className="grow">In-app alerts tonight</span>
-            <Switch on={user.notify} label="Notifications" onChange={(v) => save({ notify: v })} /></div>
+          <div><Icon name="bell" className="ic" /><span className="grow">Alerts for your night</span>
+            <Switch on={user.notify} label="Notifications" onChange={async (v) => { if (v) setAlerts(await askForAlerts()); save({ notify: v }); }} /></div>
+          <div><Icon name="sparkle" className="ic" /><span className="grow">Phone notifications</span>
+            {alerts === "default" ? <button className="link small" onClick={async () => setAlerts(await askForAlerts())}>Turn on</button>
+              : <span className="small muted">{{ granted: "On", denied: "Off (browser settings)", unsupported: "Not on this browser" }[alerts]}</span>}</div>
           <div><Icon name="locate" className="ic" /><span className="grow">Location access</span>
             <span className="small muted">{{ granted: "Allowed", denied: "Off (browser settings)", prompt: "Ask each time" }[geo] || "Browser decides"}</span></div>
         </div>

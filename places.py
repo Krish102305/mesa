@@ -123,3 +123,32 @@ def map_spots(hub):
                 spots.append({"name": name, "cuisine": cuisine, "address": address,
                               "lat": lat, "lng": lng, "kind": kind_of[kind]})
     return spots
+
+
+# Ideas for after the last stop, by what the table chose to do.
+AFTER = {
+    "classic": [("Nightcap", "start"), ("Something sweet", "sweet"), ("Late-night bite", "small")],
+    "bars": [("One more round", "start"), ("Late-night bite", "small"), ("Something sweet", "sweet")],
+    "foodie": [("Something sweet", "sweet"), ("Nightcap", "start"), ("Late-night bite", "main")],
+    "sober": [("Something sweet", "sweet"), ("Coffee or tea", "coffee"), ("Late-night bite", "small")],
+}
+
+
+def after_ideas(hub, plan, near, avoid, seed, each=2):
+    """A few places near the meeting place for after dinner, never one of tonight's stops."""
+    rng = random.Random(seed)
+    pools = STOPS[hub]
+    every = [r for rows in pools.values() for r in rows]
+    out, used = [], set(avoid)
+    for label, kind in AFTER.get(plan, AFTER["classic"]):
+        rows = ([r for r in every if r[1] == "Coffee & Tea"] if kind == "coffee" else pools[kind])
+        rows = [r for r in rows if r[0] not in used]
+        close = [r for r in rows if km(near["lat"], near["lng"], r[3], r[4]) <= 0.9]  # ~15 min walk
+        rows = close if len(close) >= each else [r for r in rows if km(near["lat"], near["lng"], r[3], r[4]) <= 1.5]
+        rows.sort(key=lambda r: km(near["lat"], near["lng"], r[3], r[4]))
+        for row in rng.sample(rows[:8], min(each, len(rows[:8]))):
+            used.add(row[0])
+            idea = _as_stop(row, label)
+            idea["walk"] = walk_minutes(near, idea)
+            out.append(idea)
+    return out

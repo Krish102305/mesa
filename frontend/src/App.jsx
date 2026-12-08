@@ -8,6 +8,8 @@ import Nights from "./Nights.jsx";
 import Profile from "./Profile.jsx";
 import MapScreen from "./MapScreen.jsx";
 import Splash from "./Splash.jsx";
+import { WrapSheet } from "./Tonight.jsx";
+import { systemAlert } from "./alerts.js";
 
 const TABS = [
   ["tonight", "Tonight", "flame"],
@@ -64,7 +66,33 @@ export default function App() {
         ))}
       </nav>
       <Toast text={toast} />
+      {!intro && <RatePrompt key={tab} {...ctx} />}
       {splash}
     </div>
   );
+}
+
+// After a night: when you come back to the app, ask how it was (once per visit, until rated).
+function RatePrompt({ user, notify }) {
+  const [table, setTable] = useState(null);
+  useEffect(() => {
+    api("/rate-pending").then((r) => {
+      if (!r.table) return;
+      try { if (sessionStorage.getItem(`mesa-rated-${r.table.id}`)) return; } catch { /* private mode */ }
+      setTable(r.table);
+      systemAlert("How was your MESA night?", "Rate the food, the company and the route, and pick who to keep in touch with.");
+    }).catch(() => {});
+  }, []);
+  if (!table) return null;
+  const close = () => {
+    try { sessionStorage.setItem(`mesa-rated-${table.id}`, "1"); } catch { /* private mode */ }
+    setTable(null);
+  };
+  const never = async () => {
+    await api("/rate-later", { method: "POST", body: { table_id: table.id } }).catch(() => {});
+    notify("OK. You can still rate it from My nights.");
+    close();
+  };
+  return <WrapSheet table={table} user={user} notify={notify} onClose={close} onLater={never}
+    title="How was your night?" />;
 }

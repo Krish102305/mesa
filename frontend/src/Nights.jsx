@@ -36,7 +36,7 @@ export default function Nights({ config, notify, setTab }) {
             <div className="avatar" style={{ width: 48, height: 48, background: "var(--accent)", borderRadius: 14, fontSize: 16 }}>
               {day(n, { day: "numeric" })}
             </div>
-            <div className="grow"><b>{day(n)}</b><p className="small muted">Table hop · tables set at 5:45 PM</p></div>
+            <div className="grow"><b>{day(n)}</b><p className="small muted">Tables set at 6:30 AM · dinner at 6:30 PM</p></div>
             <span className="pill good"><Icon name="check" />Joined</span>
           </div>
         ))}

@@ -1,14 +1,26 @@
 # MESA
 
-Progressive dinners for travelers in New York. Join by 6:00 AM; at 6:30 AM (12 hours
-before dinner) you're seated with 4–6 fellow travelers and a group chat opens. At
-6:30 PM you walk three stops together. Each next stop is revealed by scanning the QR
-code on the table.
+Progressive dinners for travelers in New York.
+
+**The day:**
+- **By 6:00 AM**, join.
+- **At 6:30 AM** (12 hours before dinner), you're seated with 4–6 fellow travelers. The
+  **meeting place** (stop 1) is set and a group chat opens.
+- **Decided later?** Join until 5:30 PM. You're seated as soon as a nearby table of 4 has a
+  free seat (making it 5), or as soon as 4 late joiners who fit together can start a new one.
+- **From 5:45 PM**, check in at the meeting place, or tap "running late". Your table sees
+  who's there, and you get **after-dinner ideas** nearby to vote on.
+- **At 6:30 PM**, you walk three stops together. Each next stop is revealed by scanning the
+  QR code on the table.
+- **After the night**, the app asks you to rate it: overall, food, company, route and value,
+  each stop, and who you'd like to keep in touch with.
 
 Features: accounts and onboarding, profile with photo and Instagram/Facebook,
 privacy switches, "Find a table" preferences (what you'd like to do + age range),
-table preview, group chat, QR reveals, interactive map, report/block, mutual
-contact swap, ratings, My nights, and an example table.
+late joining, meeting place with check-in and arrivals, after-dinner votes, add to
+calendar, group chat, QR reveals, interactive map, report/block, mutual contact swap,
+ratings with a prompt after the night, browser notifications, My nights, and an
+example table.
 
 This is a separate app built on the team's v2 traveler-pool model
 (`model/pools.py`, copied unchanged from the AiProjectTeam- repo). The model runs

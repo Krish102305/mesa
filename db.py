@@ -43,6 +43,8 @@ def pool_for(p):
 def init(demo):
     conn = connect()
     with conn, conn.cursor() as cur:
+        # Each server worker runs this on start; one at a time, or schema upgrades deadlock.
+        cur.execute("SELECT pg_advisory_xact_lock(7171)")
         cur.execute((ROOT / "schema.sql").read_text())
         if demo:
             cur.execute("SELECT count(*) AS n FROM users WHERE is_sample")

@@ -33,6 +33,7 @@ INTERESTS = ["Food & markets", "Live music", "Art & museums", "Nightlife", "Outd
 SHAREABLE = ["photo", "age", "home_city", "languages", "bio", "interests", "socials"]
 DIETS = ["none", "vegetarian", "vegan", "kosher", "halal", "gluten-free", "other"]
 GENDERS = ["woman", "man", "nonbinary", "undisclosed"]
+SCORE_KEYS = ["food", "company", "route", "value"]  # rated 1-5 after the night
 REPORT_REASONS = ["Made me uncomfortable", "Harassment", "Didn't show up",
                   "Fake profile", "Unsafe behavior", "Something else"]
 
@@ -376,11 +377,43 @@ def _table_payload(table_id, user, t):
                    AND a.to_user = b.from_user
                    WHERE a.table_id = %s AND a.from_user = %s""", (table_id, user["id"]))
     mutual = {r["to_user"] for r in cur.fetchall()}
+    cur.execute("SELECT user_id, arrived_at, late_by, joined_late FROM seats WHERE table_id = %s",
+                (table_id,))
+    seat_of = {r["user_id"]: r for r in cur.fetchall()}
+    sample_ids = {m["id"] for m in members if m["is_sample"]}
+
+    def status(uid):
+        r = seat_of.get(uid) or {}
+        if r.get("arrived_at"):
+            return "here"
+        if DEMO and uid in sample_ids and t >= when["start"] - timedelta(minutes=12 - uid % 11):
+            return "here"  # demo: sample travelers turn up around 6:30
+        if r.get("late_by"):
+            return f"late {r['late_by']}"
+        return None
+
+    first = table["stops"][0]
+    meet = {"name": first["name"], "address": first["address"], "lat": first["lat"],
+            "lng": first["lng"], "time": when["start"].isoformat()}
+    mine = seat_of.get(user["id"]) or {}
+    after = None
+    if mine.get("arrived_at") or table["unlocked"] >= 3:
+        ideas = places.after_ideas(table["hub"], table["plan"], first,
+                                   [s["name"] for s in table["stops"]], table_id)
+        cur.execute("SELECT user_id, pick FROM after_votes WHERE table_id = %s", (table_id,))
+        votes = cur.fetchall()
+        for idea in ideas:
+            idea["votes"] = sum(v["pick"] == idea["name"] for v in votes)
+        my_vote = next((v["pick"] for v in votes if v["user_id"] == user["id"]), None)
+        top = max(ideas, key=lambda i: i["votes"]) if ideas else None
+        after = {"ideas": ideas, "mine": my_vote,
+                 "top": top["name"] if top and top["votes"] else None}
     others = []
     for m in members:
         if m["id"] == user["id"]:
             continue
         c = card(m, user)
+        c["status"] = status(m["id"])
         if m["id"] in mutual:
             c.update(socials(m))
             c["mutual"] = True
@@ -389,7 +422,10 @@ def _table_payload(table_id, user, t):
         "id": table_id, "night": day.isoformat(), "area": places.HUBS[table["hub"]]["name"],
         "plan": places.PLANS[table["plan"]]["name"], "hub": table["hub"],
         "note": table["note"], "unlocked": table["unlocked"], "stops": stops,
-        "people": others, "me": card(user, user), "size": len(members),
+        "people": others, "me": {**card(user, user), "status": status(user["id"])},
+        "size": len(members), "meet": meet, "after": after,
+        "joined_late": bool(mine.get("joined_late")),
+        "checkin_open": when["checkin_from"] <= t < when["wrap"],
         "wrap_open": table["unlocked"] >= 3 or t >= when["wrap"],
         "feedback": bool(fb), "connects": picked,
     }
@@ -407,6 +443,8 @@ def tonight():
         night.seed_crowd(cur, day)
     if t >= when["match_at"]:
         night.run_matching(cur, day, DEMO)
+        if t < when["late_closes"]:
+            night.place_waiting(cur, day, DEMO)
     cur.execute("SELECT 1 FROM signups WHERE night = %s AND user_id = %s", (day, user["id"]))
     joined = bool(cur.fetchone())
     cur.execute("""SELECT count(*) AS n FROM signups s JOIN users u ON u.id = s.user_id
@@ -421,10 +459,10 @@ def tonight():
              "is_today": day == t.date(), "joined": joined, "nearby_count": nearby}
     if t < when["join_closes"]:
         state["stage"] = "open"
-    elif t < when["match_at"]:
-        state["stage"] = "setting" if joined else "closed"
     elif not joined:
-        state["stage"] = "closed"
+        state["stage"] = "late_open"  # until 5:30 PM: join and get seated as soon as a table fits
+    elif t < when["match_at"]:
+        state["stage"] = "setting"
     else:
         cur.execute("SELECT table_id FROM seats WHERE night = %s AND user_id = %s",
                     (day, user["id"]))
@@ -432,6 +470,8 @@ def tonight():
         if seat and seat["table_id"]:
             state["stage"] = "seated"
             state["table"] = _table_payload(seat["table_id"], user, t)
+        elif t < when["late_closes"]:
+            state["stage"] = "waiting"
         else:
             state["stage"] = "not_seated"
     return jsonify(state)
@@ -447,10 +487,18 @@ def join():
     day = _night_for(user)
     if (request.get_json(silent=True) or {}).get("tomorrow"):
         day = t.date() + timedelta(days=1)
-    if t >= night.at(day, night.JOIN_CLOSES):
-        return fail("Joining for tonight closed at 5:30 PM.")
-    db.cursor().execute("INSERT INTO signups (night, user_id) VALUES (%s, %s) "
-                        "ON CONFLICT DO NOTHING", (day, user["id"]))
+    when = night.times(day)
+    if t >= when["late_closes"]:
+        return fail("Joining for tonight closed at 5:30 PM. Join tomorrow instead.")
+    cur = db.cursor()
+    cur.execute("INSERT INTO signups (night, user_id) VALUES (%s, %s) "
+                "ON CONFLICT DO NOTHING", (day, user["id"]))
+    if t >= when["match_at"]:
+        # late join: a table with a free seat, or enough people to form a new one
+        night.run_matching(cur, day, DEMO)
+        cur.execute("""INSERT INTO seats (night, user_id, table_id, joined_late)
+                       VALUES (%s, %s, NULL, TRUE) ON CONFLICT DO NOTHING""", (day, user["id"]))
+        night.place_waiting(cur, day, DEMO)
     return tonight()
 
 
@@ -460,10 +508,15 @@ def cancel():
     user = me()
     t = now()
     day = _night_for(user)
-    if t >= night.at(day, night.JOIN_CLOSES):
-        return fail("Tables are being set. You can no longer cancel for tonight.")
-    db.cursor().execute("DELETE FROM signups WHERE night = %s AND user_id = %s",
-                        (day, user["id"]))
+    cur = db.cursor()
+    cur.execute("SELECT table_id FROM seats WHERE night = %s AND user_id = %s", (day, user["id"]))
+    seat = cur.fetchone()
+    if seat and seat["table_id"]:
+        return fail("Your table is set. Let them know in the group chat if you can't make it.")
+    if night.at(day, night.JOIN_CLOSES) <= t < night.at(day, night.MATCH_AT):
+        return fail("Tables are being set right now. Try again after 6:30 AM.")
+    cur.execute("DELETE FROM seats WHERE night = %s AND user_id = %s", (day, user["id"]))
+    cur.execute("DELETE FROM signups WHERE night = %s AND user_id = %s", (day, user["id"]))
     return tonight()
 
 
@@ -493,6 +546,91 @@ def unlock():
     db.cursor().execute("UPDATE tables SET unlocked = unlocked + 1 WHERE id = %s",
                         (table["id"],))
     return tonight()
+
+
+CHECKIN_METERS = 250
+
+
+@app.post("/api/checkin")
+@login_required
+def checkin():
+    """I'm at the meeting place. If the phone shares its location we check the distance;
+    the coordinates themselves are not stored."""
+    user = me()
+    table = _my_table_today(user)
+    if not table:
+        return fail("You don't have a table tonight.")
+    t = now()
+    when = night.times(table["night"])
+    if not when["checkin_from"] <= t < when["wrap"]:
+        return fail("Check-in opens at 5:45 PM.")
+    data = request.get_json(silent=True) or {}
+    meet = table["stops"][0]
+    if data.get("lat") is not None:
+        try:
+            away = places.km(float(data["lat"]), float(data["lng"]), meet["lat"], meet["lng"]) * 1000
+        except (KeyError, TypeError, ValueError):
+            return fail("Couldn't read your location.")
+        if away > CHECKIN_METERS and not DEMO:
+            return fail(f"You're about {away / 1000:.1f} km from {meet['name']}. "
+                        "Check in when you get there.")
+    cur = db.cursor()
+    cur.execute("""UPDATE seats SET arrived_at = %s, late_by = NULL
+                   WHERE night = %s AND user_id = %s AND arrived_at IS NULL RETURNING 1""",
+                (t, table["night"], user["id"]))
+    if cur.fetchone():
+        night.system_message(cur, table["id"], user["id"], f"{user['first_name']} is at {meet['name']}")
+    return tonight()
+
+
+@app.post("/api/running-late")
+@login_required
+def running_late():
+    user = me()
+    table = _my_table_today(user)
+    if not table:
+        return fail("You don't have a table tonight.")
+    try:
+        minutes = int((request.get_json(force=True) or {}).get("minutes"))
+    except (TypeError, ValueError):
+        minutes = 0
+    if minutes not in (5, 10, 15, 30):
+        return fail("Pick how late you'll be.")
+    cur = db.cursor()
+    cur.execute("""UPDATE seats SET late_by = %s
+                   WHERE night = %s AND user_id = %s AND arrived_at IS NULL RETURNING 1""",
+                (minutes, table["night"], user["id"]))
+    if not cur.fetchone():
+        return fail("You've already checked in.")
+    night.system_message(cur, table["id"], user["id"],
+                         f"{user['first_name']} is running about {minutes} min late")
+    return tonight()
+
+
+@app.post("/api/after-vote")
+@login_required
+def after_vote():
+    """Vote for what the table does after the last stop (one vote each, can change)."""
+    user = me()
+    data = request.get_json(force=True)
+    table_id = int(data.get("table_id") or 0)
+    if user["id"] not in _member_ids(table_id):
+        abort(404)
+    after = _table_payload(table_id, user, now())["after"]
+    if not after:
+        return fail("Check in at the meeting place to see after-dinner ideas.")
+    pick = data.get("pick")
+    cur = db.cursor()
+    if not pick:
+        cur.execute("DELETE FROM after_votes WHERE table_id = %s AND user_id = %s",
+                    (table_id, user["id"]))
+    elif pick in {i["name"] for i in after["ideas"]}:
+        cur.execute("""INSERT INTO after_votes VALUES (%s, %s, %s)
+                       ON CONFLICT (table_id, user_id) DO UPDATE SET pick = EXCLUDED.pick""",
+                    (table_id, user["id"], pick))
+    else:
+        return fail("Pick one of the ideas.")
+    return jsonify(after=_table_payload(table_id, user, now())["after"])
 
 
 @app.get("/api/table-card")
@@ -585,14 +723,48 @@ def feedback():
     if not 1 <= rating <= 5:
         return fail("Pick a rating from 1 to 5.")
     again = [int(i) for i in data.get("dine_again", []) if int(i) in members]
+    scores = {}
+    for key, value in (data.get("scores") or {}).items():
+        if key in SCORE_KEYS and str(value).isdigit() and 1 <= int(value) <= 5:
+            scores[key] = int(value)
     db.cursor().execute(
-        """INSERT INTO feedback (table_id, user_id, rating, stop_likes, dine_again, comment)
-           VALUES (%s, %s, %s, %s, %s, %s)
+        """INSERT INTO feedback (table_id, user_id, rating, stop_likes, dine_again, comment, scores)
+           VALUES (%s, %s, %s, %s, %s, %s, %s)
            ON CONFLICT (table_id, user_id) DO UPDATE SET rating = EXCLUDED.rating,
              stop_likes = EXCLUDED.stop_likes, dine_again = EXCLUDED.dine_again,
-             comment = EXCLUDED.comment""",
+             comment = EXCLUDED.comment, scores = EXCLUDED.scores""",
         (table_id, session["uid"], rating, [bool(x) for x in data.get("stop_likes", [])][:3],
-         again, (data.get("comment") or "")[:1000]))
+         again, (data.get("comment") or "")[:1000], night._json(scores)))
+    return jsonify(ok=True)
+
+
+@app.get("/api/rate-pending")
+@login_required
+def rate_pending():
+    """The last night you haven't rated yet (from 9:30 PM that night, for a week)."""
+    user = me()
+    t = now()
+    cur = db.cursor()
+    cur.execute("""SELECT s.table_id, s.night FROM seats s
+                   WHERE s.user_id = %s AND s.table_id IS NOT NULL AND NOT s.rate_later
+                   AND s.night BETWEEN %s AND %s
+                   AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.table_id = s.table_id
+                                   AND f.user_id = s.user_id)
+                   ORDER BY s.night DESC LIMIT 1""",
+                (user["id"], t.date() - timedelta(days=7), t.date()))
+    row = cur.fetchone()
+    if not row or t < night.times(row["night"])["wrap"]:
+        return jsonify(table=None)
+    return jsonify(table=_table_payload(row["table_id"], user, t))
+
+
+@app.post("/api/rate-later")
+@login_required
+def rate_later():
+    """Stop asking. You can still rate it from My nights."""
+    table_id = int(request.get_json(force=True).get("table_id") or 0)
+    db.cursor().execute("UPDATE seats SET rate_later = TRUE WHERE table_id = %s AND user_id = %s",
+                        (table_id, session["uid"]))
     return jsonify(ok=True)
 
 
@@ -638,14 +810,14 @@ def nights():
 
 def _chat_rows(table_id, viewer, after=0):
     cur = db.cursor()
-    cur.execute("""SELECT m.id, m.user_id, m.body, m.created_at, u.first_name, u.is_sample
+    cur.execute("""SELECT m.id, m.user_id, m.body, m.kind, m.created_at, u.first_name, u.is_sample
                    FROM messages m JOIN users u ON u.id = m.user_id
                    WHERE m.table_id = %s AND m.id > %s
                    AND m.user_id NOT IN (SELECT blocked FROM blocks WHERE blocker = %s)
                    ORDER BY m.id LIMIT 300""", (table_id, after, viewer))
     return [{"id": r["id"], "user_id": r["user_id"], "first_name": r["first_name"],
              "sample": r["is_sample"], "body": r["body"], "at": r["created_at"].isoformat(),
-             "mine": r["user_id"] == viewer} for r in cur.fetchall()]
+             "mine": r["user_id"] == viewer, "kind": r["kind"]} for r in cur.fetchall()]
 
 
 @app.get("/api/tables/<int:table_id>/messages")
@@ -721,13 +893,19 @@ def example_table():
         p = user if who == 0 else people[(who - 1) % len(people)]
         chat.append({"id": k + 1, "user_id": p["id"], "first_name": p["first_name"],
                      "sample": p["is_sample"], "body": text.format(stop=stops[0]["name"]),
-                     "at": when["match_at"].isoformat(), "mine": who == 0})
+                     "at": when["match_at"].isoformat(), "mine": who == 0, "kind": "chat"})
     return jsonify({
         "id": 0, "example": True, "night": when["start"].date().isoformat(),
         "area": places.HUBS[hub]["name"], "plan": places.PLANS[user["plan"]]["name"],
         "hub": hub, "note": "Example table: these are sample travelers", "unlocked": 1,
         "stops": shown, "people": [card(p, user) for p in people], "me": card(user, user),
         "size": len(people) + 1, "wrap_open": False, "feedback": False, "connects": [],
+        "meet": {"name": stops[0]["name"], "address": stops[0]["address"], "lat": stops[0]["lat"],
+                 "lng": stops[0]["lng"], "time": when["start"].isoformat()},
+        "after": {"ideas": places.after_ideas(hub, user["plan"], stops[0],
+                                              [s["name"] for s in stops], user["id"]),
+                  "mine": None, "top": None},
+        "checkin_open": False, "joined_late": False,
         "chat": chat,
     })
 

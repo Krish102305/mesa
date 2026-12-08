@@ -1,4 +1,4 @@
-"""One MESA night: the clock, matching at 5:45 PM, and unlock codes."""
+"""One MESA night: the clock, matching at 6:30 AM, late joins, and unlock codes."""
 import random
 import secrets
 from datetime import datetime, time, timedelta
@@ -13,6 +13,8 @@ NYC = ZoneInfo("America/New_York")
 # so groups can chat all day before they meet.
 JOIN_CLOSES = time(6, 0)
 MATCH_AT = time(6, 30)
+LATE_CLOSES = time(17, 30)  # after 6:30 AM you can still join; we seat you as soon as a table fits
+CHECKIN_FROM = time(17, 45)  # check in at the meeting place from here on
 START = time(18, 30)
 STOP2 = time(19, 30)
 STOP3 = time(20, 45)
@@ -54,6 +56,7 @@ def at(day, t):
 
 def times(day):
     return {"join_closes": at(day, JOIN_CLOSES), "match_at": at(day, MATCH_AT),
+            "late_closes": at(day, LATE_CLOSES), "checkin_from": at(day, CHECKIN_FROM),
             "start": at(day, START), "stop2": at(day, STOP2),
             "stop3": at(day, STOP3), "wrap": at(day, WRAP)}
 
@@ -104,11 +107,7 @@ def run_matching(cur, day, demo):
     cur.execute("""SELECT u.* FROM signups s JOIN users u ON u.id = s.user_id
                    WHERE s.night = %s ORDER BY s.created_at""", (day,))
     rows = cur.fetchall()
-    cur.execute("SELECT blocker, blocked FROM blocks")
-    blocked = {}
-    for a, b in ((r["blocker"], r["blocked"]) for r in cur.fetchall()):
-        blocked.setdefault(a, set()).add(b)
-        blocked.setdefault(b, set()).add(a)
+    blocked = _blocks(cur)
 
     people = [_person(r, blocked) for r in rows]
     samples = []
@@ -119,29 +118,128 @@ def run_matching(cur, day, demo):
     nearby = {i: places.nearby_hubs(i) for i in range(len(places.HUBS))}
     tables, unseated = matching.form_tables(people, nearby, samples)
 
-    diet_of = {r["id"]: r for r in rows}
     for t in tables:
-        diets = sorted({diet_of[p.id]["diet_type"] for p in t.people
-                        if p.id in diet_of and diet_of[p.id]["diet_strict"] == 2
-                        and diet_of[p.id]["diet_type"] in places.DIET_CUISINES})
-        seed = day.toordinal() * 1000 + min(p.id for p in t.people)
-        plans = [p.plan for p in t.people if not p.sample] or [p.plan for p in t.people]
-        plan = max(sorted(set(plans)), key=plans.count)  # what most people asked for
-        stops = places.pick_stops(t.hub, seed, diets, plan)
-        cur.execute("""INSERT INTO tables (night, hub, plan, stops, codes, clash, note)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
-                    (day, t.hub, plan, _json(stops), [new_code(), new_code()],
-                     matching.clashes(t.people), t.note))
-        table_id = cur.fetchone()["id"]
-        if demo:
-            greet(cur, table_id, [p for p in t.people if p.sample], stops[0]["name"], seed)
-        for p in t.people:
-            cur.execute("INSERT INTO seats (night, user_id, table_id) VALUES (%s, %s, %s)",
-                        (day, p.id, table_id))
+        save_table(cur, day, t, demo)
     for p in unseated:
         cur.execute("INSERT INTO seats (night, user_id, table_id) VALUES (%s, %s, NULL)",
                     (day, p.id))
     cur.execute("INSERT INTO nights (night) VALUES (%s)", (day,))
+
+
+def save_table(cur, day, t, demo):
+    """Store one formed table: its stops, codes and seats. Returns the table id."""
+    ids = [p.id for p in t.people]
+    cur.execute("SELECT id, diet_type, diet_strict FROM users WHERE id = ANY(%s)", (ids,))
+    diets = sorted({r["diet_type"] for r in cur.fetchall()
+                    if r["diet_strict"] == 2 and r["diet_type"] in places.DIET_CUISINES})
+    seed = day.toordinal() * 1000 + min(ids)
+    plans = [p.plan for p in t.people if not p.sample] or [p.plan for p in t.people]
+    plan = max(sorted(set(plans)), key=plans.count)  # what most people asked for
+    stops = places.pick_stops(t.hub, seed, diets, plan)
+    cur.execute("""INSERT INTO tables (night, hub, plan, stops, codes, clash, note)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                (day, t.hub, plan, _json(stops), [new_code(), new_code()],
+                 matching.clashes(t.people), t.note))
+    table_id = cur.fetchone()["id"]
+    if demo:
+        greet(cur, table_id, [p for p in t.people if p.sample], stops[0]["name"], seed)
+    for p in t.people:
+        cur.execute("""INSERT INTO seats (night, user_id, table_id) VALUES (%s, %s, %s)
+                       ON CONFLICT (night, user_id) DO UPDATE SET table_id = EXCLUDED.table_id""",
+                    (day, p.id, table_id))
+    return table_id
+
+
+def _blocks(cur):
+    cur.execute("SELECT blocker, blocked FROM blocks")
+    blocked = {}
+    for a, b in ((r["blocker"], r["blocked"]) for r in cur.fetchall()):
+        blocked.setdefault(a, set()).add(b)
+        blocked.setdefault(b, set()).add(a)
+    return blocked
+
+
+def system_message(cur, table_id, user_id, body):
+    cur.execute("INSERT INTO messages (table_id, user_id, body, kind) VALUES (%s, %s, %s, 'system')",
+                (table_id, user_id, body))
+
+
+LATE_TABLE = 5  # a late joiner makes a table of 4 or 5, never bigger
+
+
+def place_waiting(cur, day, demo):
+    """Seat people who are still waiting tonight (joined after 6:30 AM, or not seated
+    in the morning). In order:
+      1. an existing table nearby with 3 or 4 people where they fit -> a table of 4 or 5
+      2. 4+ waiting people who fit together -> a new table
+      3. (demo only) a new table filled with labeled sample travelers
+    Everyone else keeps waiting until LATE_CLOSES. Returns the ids that were seated."""
+    waiting_sql = """SELECT u.* FROM seats s JOIN users u ON u.id = s.user_id
+                     WHERE s.night = %s AND s.table_id IS NULL AND NOT u.is_sample
+                     ORDER BY s.user_id"""
+    cur.execute(waiting_sql + " LIMIT 1", (day,))
+    if not cur.fetchone():
+        return []  # nobody waiting: skip the lock (this runs on every Tonight refresh)
+    cur.execute("SELECT pg_advisory_xact_lock(%s)", (day.toordinal(),))
+    cur.execute(waiting_sql, (day,))
+    waiting = cur.fetchall()
+    if not waiting:
+        return []
+    blocked = _blocks(cur)
+    cur.execute("""SELECT s.table_id, t.hub, t.unlocked, u.* FROM seats s
+                   JOIN tables t ON t.id = s.table_id JOIN users u ON u.id = s.user_id
+                   WHERE s.night = %s""", (day,))
+    tables = {}
+    for r in cur.fetchall():
+        tables.setdefault(r["table_id"], {"hub": r["hub"], "unlocked": r["unlocked"], "people": []})
+        tables[r["table_id"]]["people"].append(_person(r, blocked))
+
+    seated, rest = [], []
+    for row in waiting:
+        p = _person(row, blocked)
+        area = {p.hub} | places.nearby_hubs(p.hub)
+        options = [(tid, t) for tid, t in tables.items()
+                   if t["hub"] in area and t["unlocked"] == 1
+                   and 3 <= len(t["people"]) < LATE_TABLE and matching.fits(p, t["people"])]
+        if not options:
+            rest.append(p)
+            continue
+        # fill a table of 4 first (it becomes 5), then a table of 3; same area, closest pool
+        tid, t = min(options, key=lambda o: (-len(o[1]["people"]), o[1]["hub"] != p.hub,
+                                             matching._pool_distance(p.pool, o[1]["people"][0].pool)))
+        t["people"].append(p)
+        cur.execute("UPDATE seats SET table_id = %s WHERE night = %s AND user_id = %s",
+                    (tid, day, p.id))
+        system_message(cur, tid, p.id, f"{row['first_name']} joined the table")
+        seated.append(p.id)
+
+    if len(rest) >= matching.MIN:
+        nearby = {i: places.nearby_hubs(i) for i in range(len(places.HUBS))}
+        made, rest = matching.form_tables(rest, nearby, allow_three=False)
+        for t in made:
+            save_table(cur, day, t, demo)
+            seated += [p.id for p in t.people]
+
+    if demo and rest:
+        cur.execute("""SELECT * FROM users WHERE is_sample AND id NOT IN
+                       (SELECT user_id FROM signups WHERE night = %s)
+                       AND id NOT IN (SELECT user_id FROM seats WHERE night = %s)""", (day, day))
+        free = [_person(r, blocked) for r in cur.fetchall()]
+        for p in rest:
+            near = sorted((s for s in free if s.hub in {p.hub} | places.nearby_hubs(p.hub)),
+                          key=lambda s: (matching._pool_distance(s.pool, p.pool), abs(s.age - p.age)))
+            seat = [p]
+            for s in near:
+                if len(seat) >= 4:
+                    break
+                if matching.fits(s, seat):
+                    seat.append(s)
+                    free.remove(s)
+            if len(seat) >= 4:
+                save_table(cur, day, matching.Table(p.hub, seat,
+                           "Demo: late table filled with sample travelers"), demo)
+                seated.append(p.id)
+    return seated
 
 
 GREETINGS = [
@@ -169,8 +267,8 @@ def _json(v):
 
 
 def shown_night(now, signed_up_today):
-    """Which night the Tonight screen is about."""
+    """Which night the Tonight screen is about. Until 5:30 PM you can still join tonight."""
     today = now.date()
-    if now < at(today, JOIN_CLOSES) or signed_up_today:
+    if now < at(today, LATE_CLOSES) or signed_up_today:
         return today
     return today + timedelta(days=1)

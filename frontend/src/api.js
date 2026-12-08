@@ -40,3 +40,27 @@ export const SHARE_LABELS = {
   photo: "Photo", age: "Age", home_city: "Home city", languages: "Languages",
   bio: "Bio", interests: "Interests", socials: "Instagram & Facebook",
 };
+
+// A calendar file for the meeting, so it lands in the phone's calendar with a reminder.
+export function calendarFile(table) {
+  const start = new Date(table.meet.time);
+  const end = new Date(start.getTime() + 3 * 3600e3);
+  const stamp = (d) => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const esc = (s) => String(s).replace(/[\\,;]/g, (c) => `\\${c}`);
+  const lines = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//MESA//Dinner//EN", "BEGIN:VEVENT",
+    `UID:mesa-table-${table.id}@mesa`, `DTSTAMP:${stamp(new Date())}`,
+    `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`,
+    `SUMMARY:${esc(`MESA dinner · meet at ${table.meet.name}`)}`,
+    `LOCATION:${esc(`${table.meet.name}, ${table.meet.address}, New York`)}`,
+    `DESCRIPTION:${esc(`Three stops with your table of ${table.size}. Check in on MESA when you arrive.`)}`,
+    "BEGIN:VALARM", "TRIGGER:-PT45M", "ACTION:DISPLAY", "DESCRIPTION:MESA dinner soon", "END:VALARM",
+    "END:VEVENT", "END:VCALENDAR",
+  ];
+  const url = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: "mesa-dinner.ics" });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}

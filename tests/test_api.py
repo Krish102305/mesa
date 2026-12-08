@@ -60,7 +60,7 @@ def test_a_whole_night(app):
     # Ana shares interests only: Ben can't see her bio, age or city
     ana_card = [p for p in ben.post("/api/demo/clock", json={"at": "06:35"}).get_json()["table"]["people"]
                 if p["first_name"] == "Ana"][0]
-    assert set(ana_card) == {"id", "first_name", "sample", "interests", "in_common"}
+    assert set(ana_card) == {"id", "first_name", "sample", "interests", "in_common", "status"}
 
     # codes work from 6:30, and only the right one
     assert ana.post("/api/unlock", json={"code": "WRONG1"}).status_code == 400
@@ -169,3 +169,91 @@ def test_chat_prefs_map_example(app):
         assert all(p["sample"] for p in ex["people"])
     finally:
         mesa.CROWD = False
+
+
+def test_late_join_gets_seated(app):
+    import app as mesa
+    mesa.CROWD = True
+    try:
+        early = make_user(app, "early@x.com")
+        early.post("/api/demo/reset")
+        early.post("/api/demo/clock", json={"at": "05:00"})
+        early.post("/api/tonight/join")
+        assert early.post("/api/demo/clock", json={"at": "06:31"}).get_json()["stage"] == "seated"
+        # someone decides at noon: still "tonight", and seated as soon as a table fits
+        late = make_user(app, "late@x.com")
+        r = late.post("/api/demo/clock", json={"at": "12:00"}).get_json()
+        assert r["stage"] == "late_open" and r["is_today"]
+        r = late.post("/api/tonight/join").get_json()
+        assert r["stage"] == "seated" and r["table"]["joined_late"]
+        assert 4 <= r["table"]["size"] <= 6
+        assert r["table"]["meet"]["name"] == r["table"]["stops"][0]["name"]
+        # after 5:30 PM joining moves to tomorrow
+        other = make_user(app, "toolate@x.com")
+        r = other.post("/api/demo/clock", json={"at": "18:00"}).get_json()
+        assert r["stage"] == "open" and not r["is_today"]
+    finally:
+        mesa.CROWD = False
+
+
+def test_waiting_list_rules(app):
+    """Outside demo mode: 4 waiting people make a table, a 5th joins it, a 6th waits."""
+    import datetime
+    import night
+    import db as mesadb
+    day = datetime.date(2031, 1, 7)
+    ids = []
+    for i in range(6):
+        c = make_user(app, f"wait{i}@x.com", gender=["woman", "man"][i % 2])
+        ids.append(c.get("/api/me").get_json()["user"]["id"])
+    conn = mesadb.connect()
+    with conn, conn.cursor() as cur:
+        def wait(uid):
+            cur.execute("INSERT INTO seats (night, user_id, table_id, joined_late) VALUES (%s, %s, NULL, TRUE)",
+                        (day, uid))
+            return night.place_waiting(cur, day, False)
+        assert wait(ids[0]) == [] and wait(ids[1]) == [] and wait(ids[2]) == []
+        assert sorted(wait(ids[3])) == sorted(ids[:4])      # 4 people: a new table
+        assert wait(ids[4]) == [ids[4]]                      # joins that table -> 5
+        assert wait(ids[5]) == []                            # never more than 5 for late joins
+        cur.execute("SELECT count(*) AS n FROM seats WHERE night = %s AND table_id IS NOT NULL", (day,))
+        assert cur.fetchone()["n"] == 5
+        cur.execute("""SELECT body FROM messages m JOIN seats s ON s.table_id = m.table_id
+                       WHERE s.user_id = %s AND m.kind = 'system'""", (ids[4],))
+        assert cur.fetchone()["body"].endswith("joined the table")
+    conn.close()
+
+
+def test_meeting_place_after_plans_and_rating(app):
+    c = make_user(app, "meet@x.com")
+    c.post("/api/demo/reset")
+    c.post("/api/demo/clock", json={"at": "05:00"})
+    c.post("/api/tonight/join")
+    t = c.post("/api/demo/clock", json={"at": "06:31"}).get_json()["table"]
+    tid = t["id"]
+    assert t["meet"]["address"] and t["after"] is None and not t["checkin_open"]
+    assert c.post("/api/checkin").status_code == 400  # opens at 5:45 PM
+    assert c.post("/api/after-vote", json={"table_id": tid, "pick": "x"}).status_code == 400
+    # running late shows up for the table
+    c.post("/api/demo/clock", json={"at": "18:20"})
+    r = c.post("/api/running-late", json={"minutes": 10}).get_json()
+    assert r["table"]["me"]["status"] == "late 10"
+    # at the meeting place: after-dinner ideas, never one of tonight's stops
+    r = c.post("/api/checkin", json={"lat": 40.7, "lng": -74.0}).get_json()
+    t = r["table"]
+    assert t["me"]["status"] == "here" and len(t["after"]["ideas"]) >= 3
+    stops = {s.get("name") for s in t["stops"]}
+    assert not stops & {i["name"] for i in t["after"]["ideas"]}
+    pick = t["after"]["ideas"][0]["name"]
+    a = c.post("/api/after-vote", json={"table_id": tid, "pick": pick}).get_json()["after"]
+    assert a["mine"] == pick and a["top"] == pick
+    msgs = c.get(f"/api/tables/{tid}/messages").get_json()["messages"]
+    assert any(m["kind"] == "system" and "running about 10 min late" in m["body"] for m in msgs)
+    assert any(m["kind"] == "system" and " is at " in m["body"] for m in msgs)
+    # rating prompt: from 9:30 PM until rated
+    assert c.get("/api/rate-pending").get_json()["table"] is None
+    c.post("/api/demo/clock", json={"at": "21:31"})
+    assert c.get("/api/rate-pending").get_json()["table"]["id"] == tid
+    assert c.post("/api/feedback", json={"table_id": tid, "rating": 4,
+                                         "scores": {"food": 5, "company": 4, "route": 3, "bogus": 2}}).status_code == 200
+    assert c.get("/api/rate-pending").get_json()["table"] is None

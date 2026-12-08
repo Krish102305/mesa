@@ -76,8 +76,10 @@ export function ChatSheet({ table, people, onClose, notify, readOnly = false, pr
           </p>
           {messages.length === 0 && <p className="center small muted">No messages yet. Say hi 👋</p>}
           {messages.map((m, i) => {
+            if (m.kind === "system") return <div key={m.id} className="sys">{m.body} · {clock(m.at)}</div>;
             const prev = messages[i - 1];
-            const first = !prev || prev.user_id !== m.user_id;
+            const next = messages[i + 1];
+            const first = !prev || prev.user_id !== m.user_id || prev.kind === "system";
             const who = byId[m.user_id] || { id: m.user_id, first_name: m.first_name };
             return (
               <div key={m.id} className={`msg ${m.mine ? "mine" : ""} ${first ? "first" : ""}`}>
@@ -85,7 +87,7 @@ export function ChatSheet({ table, people, onClose, notify, readOnly = false, pr
                 <div>
                   {first && !m.mine && <div className="msg-name">{m.first_name}{m.sample && <span className="badge">demo</span>}</div>}
                   <div className="bubble">{m.body}</div>
-                  {(!messages[i + 1] || messages[i + 1].user_id !== m.user_id) && <div className="msg-time">{clock(m.at)}</div>}
+                  {(!next || next.user_id !== m.user_id || next.kind === "system") && <div className="msg-time">{clock(m.at)}</div>}
                 </div>
               </div>
             );
