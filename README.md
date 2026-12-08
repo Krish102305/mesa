@@ -66,7 +66,17 @@ table of 3 → otherwise "not enough travelers nearby tonight" with a one-tap "j
 cp .env.example .env          # then fill in DATABASE_URL and SECRET_KEY
 pip install -r requirements.txt
 cd frontend && npm install && npm run build && cd ..
-python app.py                 # http://localhost:5000
+python app.py                 # http://localhost:5001
+```
+
+You need Postgres running and a database for `DATABASE_URL` (e.g. `createdb mesa`).
+The tables and sample travelers are created on first start.
+
+**Pulled an older version of this repo?** The frontend's packages changed, so reinstall them
+or Vite fails with `Failed to resolve import "leaflet/dist/leaflet.css"`:
+
+```bash
+cd frontend && rm -rf node_modules && npm install
 ```
 
 For frontend work, run `python app.py` and `cd frontend && npm run dev` (Vite proxies `/api`).
