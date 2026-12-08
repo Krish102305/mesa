@@ -7,6 +7,7 @@ import Tonight from "./Tonight.jsx";
 import Nights from "./Nights.jsx";
 import Profile from "./Profile.jsx";
 import MapScreen from "./MapScreen.jsx";
+import Splash from "./Splash.jsx";
 
 const TABS = [
   ["tonight", "Tonight", "flame"],
@@ -20,6 +21,14 @@ export default function App() {
   const [user, setUser] = useState(undefined); // undefined = still loading
   const [tab, setTab] = useState("tonight");
   const [toast, setToast] = useState("");
+  // The intro plays once per visit (each time the app is opened in a new tab).
+  const [intro, setIntro] = useState(() => {
+    try { return !sessionStorage.getItem("mesa-intro"); } catch { return true; }
+  });
+  const endIntro = useCallback(() => {
+    setIntro(false);
+    try { sessionStorage.setItem("mesa-intro", "1"); } catch { /* private mode */ }
+  }, []);
 
   const notify = useCallback((text) => {
     setToast(text);
@@ -34,11 +43,12 @@ export default function App() {
 
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
 
-  if (user === undefined || !config) return <div className="loading"><Spinner /></div>;
+  const splash = intro && <Splash onDone={endIntro} />;
+  if (user === undefined || !config) return <>{splash}<div className="loading"><Spinner /></div></>;
 
   const ctx = { config, user, setUser, notify, setTab };
-  if (!user) return <><Welcome {...ctx} /><Toast text={toast} /></>;
-  if (!user.onboarded) return <><Onboarding {...ctx} /><Toast text={toast} /></>;
+  if (!user) return <><Welcome {...ctx} /><Toast text={toast} />{splash}</>;
+  if (!user.onboarded) return <><Onboarding {...ctx} /><Toast text={toast} />{splash}</>;
 
   return (
     <div className="app">
@@ -54,6 +64,7 @@ export default function App() {
         ))}
       </nav>
       <Toast text={toast} />
+      {splash}
     </div>
   );
 }

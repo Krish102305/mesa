@@ -376,3 +376,37 @@ textarea.input { resize: none; min-height: 84px; }
 /* OpenStreetMap tiles, tinted to match each theme */
 .mapbox .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.8) contrast(0.9) saturate(0.5); }
 .bigmap .leaflet-tile-pane { filter: saturate(0.55) sepia(0.12) brightness(1.03); }
+
+/* ---------- intro: "table" in many languages ---------- */
+.splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; overflow: hidden; cursor: pointer;
+  background: radial-gradient(90% 60% at 50% 45%, #3b2433 0%, var(--night) 70%); color: var(--night-ink);
+  transition: opacity 0.65s ease 0.12s; }
+.splash-glow { position: absolute; left: 50%; top: 50%; width: 520px; height: 520px; margin: -260px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(240, 162, 74, 0.28), transparent 62%); transition: opacity 0.4s; animation: breathe 3s ease-in-out infinite; }
+@keyframes breathe { 50% { transform: scale(1.08); } }
+.splash-stage { position: relative; text-align: center; transition: transform 0.75s cubic-bezier(0.6, 0, 0.8, 0.3), opacity 0.6s ease, filter 0.6s ease; }
+.splash-word { font: 600 clamp(52px, 15vw, 92px) / 1.1 var(--serif), "Noto Serif", "Hiragino Mincho ProN", "Songti SC", "Times New Roman", serif;
+  letter-spacing: 0.02em; white-space: nowrap; animation: wordIn 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.splash-word.brand { letter-spacing: 0.16em; padding-left: 0.16em; }
+.splash-word.landed { background: linear-gradient(100deg, #f8eee3 20%, #e8a35a 50%, #f8eee3 80%) 0 0 / 220% 100%; -webkit-background-clip: text;
+  background-clip: text; color: transparent; animation: landIn 1s cubic-bezier(0.2, 0.8, 0.2, 1) both, shine 1.6s ease 0.3s both; }
+@keyframes wordIn { from { opacity: 0; filter: blur(6px); transform: translateY(14px) scale(0.95); } }
+@keyframes landIn { from { opacity: 0; filter: blur(14px); letter-spacing: 0.7em; transform: scale(1.15); } }
+@keyframes shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.splash-lang { margin-top: 10px; height: 18px; font: 600 11px/18px var(--sans); letter-spacing: 0.24em; text-transform: uppercase;
+  color: var(--accent-2); animation: fadeUp 0.3s ease both; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } }
+.splash-ring { position: absolute; left: 50%; top: 50%; width: min(78vw, 340px); aspect-ratio: 1; transform: translate(-50%, -52%); pointer-events: none; }
+.splash-ring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1px solid rgba(232, 163, 90, 0); transition: border-color 0.8s ease 0.3s; }
+.splash-ring.lit::before { border-color: rgba(232, 163, 90, 0.22); }
+.splash-ring i { position: absolute; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 18px rgba(201, 80, 42, 0.8); opacity: 0; transform: scale(0.2); transition: opacity 0.4s ease, transform 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.splash-ring.lit i { opacity: 1; transform: none; }
+.splash-bar { position: absolute; left: 50%; bottom: calc(46px + var(--safe-b)); width: 120px; height: 2px; margin-left: -60px; border-radius: 1px; background: rgba(255, 236, 214, 0.12); overflow: hidden; }
+.splash-bar i { display: block; height: 100%; background: var(--accent-2); transition: width 0.2s linear; }
+.splash-skip { position: absolute; bottom: calc(18px + var(--safe-b)); font-size: 11px; letter-spacing: 0.1em; color: var(--night-muted); opacity: 0.7; }
+.splash.out { opacity: 0; pointer-events: none; }
+.splash.out .splash-stage { transform: scale(7); opacity: 0; filter: blur(8px); }
+.splash.out .splash-ring { transition: transform 0.75s cubic-bezier(0.6, 0, 0.8, 0.3), opacity 0.5s; transform: translate(-50%, -52%) scale(3); opacity: 0; }
+.splash.calm .splash-word, .splash.calm .splash-glow { animation: none; }
+.splash.calm .splash-stage { transition: none; }
