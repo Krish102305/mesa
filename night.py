@@ -1,0 +1,132 @@
+"""One MESA night: the clock, matching at 5:45 PM, and unlock codes."""
+import random
+import secrets
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+import matching
+import places
+
+NYC = ZoneInfo("America/New_York")
+
+# The evening, in New York time.
+JOIN_CLOSES = time(17, 30)
+MATCH_AT = time(17, 45)
+START = time(18, 30)
+STOP2 = time(19, 30)
+STOP3 = time(20, 45)
+WRAP = time(21, 30)
+
+CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I
+
+ICEBREAKERS = [
+    "What's the best thing you've eaten on this trip so far?",
+    "What's a dish from home everyone should try once?",
+    "Window seat or aisle, and why?",
+    "What brought you to New York this time?",
+    "What's one place in the world you'd go back to tomorrow?",
+    "What's the most 'only in New York' thing you've seen?",
+    "Best meal you've had for under ten dollars, anywhere?",
+    "What's something you always pack, even if you never use it?",
+    "If this neighborhood were a song, what would it be?",
+    "What's a tradition from where you grew up that surprises people?",
+    "Which city surprised you the most?",
+    "What's a skill you picked up while traveling?",
+    "Coffee order? It says a lot about a person.",
+    "What's on your list for the rest of your stay?",
+    "What's the kindest thing a stranger has done for you on a trip?",
+    "Sweet or savory breakfast, and defend it.",
+    "What's a word in another language you wish English had?",
+    "Late-night snack of choice in your home city?",
+    "What's the longest you've ever traveled for a single meal?",
+    "Museums, markets, or just walking: how do you get to know a city?",
+    "What's a movie that made you want to visit somewhere?",
+    "Who here has the best 'missed my flight' story?",
+    "What would you order if you could only eat one cuisine for a year?",
+    "What's a small thing that makes you feel at home anywhere?",
+]
+
+
+def at(day, t):
+    return datetime.combine(day, t, tzinfo=NYC)
+
+
+def times(day):
+    return {"join_closes": at(day, JOIN_CLOSES), "match_at": at(day, MATCH_AT),
+            "start": at(day, START), "stop2": at(day, STOP2),
+            "stop3": at(day, STOP3), "wrap": at(day, WRAP)}
+
+
+def icebreakers(table_id, stop):
+    rng = random.Random(table_id * 31 + stop)
+    return rng.sample(ICEBREAKERS, 2)
+
+
+def new_code():
+    return "".join(secrets.choice(CODE_LETTERS) for _ in range(6))
+
+
+def _person(row, blocked):
+    return matching.Person(
+        id=row["id"], pool=row["pool"], hub=row["hub"], age=row["age"],
+        gender=row["gender"] or "undisclosed", drinks=row["drinks"] or 0,
+        smokes=row["smokes"] or 0, diet_strict=row["diet_strict"],
+        budget=row["budget"], blocked=blocked.get(row["id"], set()),
+        sample=row["is_sample"])
+
+
+def run_matching(cur, day, demo):
+    """Form tonight's tables once. Called lazily by the first request after 5:45 PM."""
+    cur.execute("SELECT pg_advisory_xact_lock(%s)", (day.toordinal(),))
+    cur.execute("SELECT 1 FROM nights WHERE night = %s", (day,))
+    if cur.fetchone():
+        return
+    cur.execute("""SELECT u.* FROM signups s JOIN users u ON u.id = s.user_id
+                   WHERE s.night = %s ORDER BY s.created_at""", (day,))
+    rows = cur.fetchall()
+    cur.execute("SELECT blocker, blocked FROM blocks")
+    blocked = {}
+    for a, b in ((r["blocker"], r["blocked"]) for r in cur.fetchall()):
+        blocked.setdefault(a, set()).add(b)
+        blocked.setdefault(b, set()).add(a)
+
+    people = [_person(r, blocked) for r in rows]
+    samples = []
+    if demo:
+        cur.execute("SELECT * FROM users WHERE is_sample")
+        samples = [_person(r, blocked) for r in cur.fetchall()]
+    nearby = {i: places.nearby_hubs(i) for i in range(len(places.HUBS))}
+    tables, unseated = matching.form_tables(people, nearby, samples)
+
+    diet_of = {r["id"]: r for r in rows}
+    for t in tables:
+        diets = sorted({diet_of[p.id]["diet_type"] for p in t.people
+                        if p.id in diet_of and diet_of[p.id]["diet_strict"] == 2
+                        and diet_of[p.id]["diet_type"] in places.DIET_CUISINES})
+        seed = day.toordinal() * 1000 + min(p.id for p in t.people)
+        stops = places.pick_stops(t.hub, seed, diets)
+        cur.execute("""INSERT INTO tables (night, hub, stops, codes, clash, note)
+                       VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
+                    (day, t.hub, _json(stops), [new_code(), new_code()],
+                     matching.clashes(t.people), t.note))
+        table_id = cur.fetchone()["id"]
+        for p in t.people:
+            cur.execute("INSERT INTO seats (night, user_id, table_id) VALUES (%s, %s, %s)",
+                        (day, p.id, table_id))
+    for p in unseated:
+        cur.execute("INSERT INTO seats (night, user_id, table_id) VALUES (%s, %s, NULL)",
+                    (day, p.id))
+    cur.execute("INSERT INTO nights (night) VALUES (%s)", (day,))
+
+
+def _json(v):
+    from psycopg2.extras import Json
+    return Json(v)
+
+
+def shown_night(now, signed_up_today):
+    """Which night the Tonight screen is about."""
+    today = now.date()
+    if now < at(today, JOIN_CLOSES) or signed_up_today:
+        return today
+    return today + timedelta(days=1)
