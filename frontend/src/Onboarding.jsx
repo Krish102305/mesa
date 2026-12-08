@@ -30,11 +30,17 @@ export default function Onboarding({ config, user, setUser, notify }) {
     setBusy(true);
     setError("");
     try {
-      const body = Object.fromEntries(s.keys.map((k) => [k, form[k]]));
+      const body = Object.fromEntries(s.keys.map((k) => [k, form[k] ?? (k === "n_languages" ? 1 : form[k])]));
       const { user: u } = await api("/me", { method: "PUT", body });
-      setForm((f) => ({ ...f, ...u, interests: f.interests }));
-      if (step === STEPS.length - 1) { setUser(u); notify("You're all set. Welcome to MESA."); }
-      else { setStep(step + 1); window.scrollTo(0, 0); }
+      // What's on screen wins: the server copy can still have blanks for later steps.
+      setForm((f) => ({ ...u, ...f }));
+      if (step < STEPS.length - 1) { setStep(step + 1); window.scrollTo(0, 0); }
+      else if (u.onboarded) { setUser(u); notify("You're all set. Welcome to MESA."); }
+      else {
+        const gap = STEPS.findIndex((st) => st.keys.some((k) => u[k] == null && k !== "home_city" && k !== "bio"));
+        setError("One answer didn't save. Taking you back to it.");
+        if (gap >= 0) setStep(gap);
+      }
     } catch (e) { setError(e.message); }
     setBusy(false);
   }
