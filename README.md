@@ -1,5 +1,8 @@
 # MESA
 
+> **Moved.** MESA now lives in https://github.com/Krish102305/AiProjectTeam- (branch `main`),
+> and the live site deploys from there. This repo is an old copy: don't edit it.
+
 Progressive dinners for travelers in New York.
 
 **The day:**
