@@ -39,7 +39,7 @@ Postgres (schema.sql)
 ## Matching rules
 
 1. The v2 model puts each person in one of 5 pools when they save their profile.
-2. At 5:45 PM, people who joined are grouped by area (13 areas across the five boroughs) and pool.
+2. At 6:30 AM, people who joined are grouped by area (13 areas across the five boroughs) and pool.
 3. Hard rules: blocked pairs never sit together; everyone's age range is respected both ways;
    budgets within one level; strict diets get a fitting main course.
 4. People who picked the same kind of night (Classic dinner, Bar hop, Food crawl, Alcohol-free)
